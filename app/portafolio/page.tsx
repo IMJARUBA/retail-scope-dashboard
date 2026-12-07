@@ -1,195 +1,199 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
-import { DollarSign, TrendingUp, Percent, Package, PieChart } from "lucide-react";
+import { useMemo } from "react";
+import { DollarSign, Package, Percent, PieChart, TrendingUp, BarChart3, LineChart, Table2, Crosshair } from "lucide-react";
 
 import { useFilters } from "@/context/FiltersContext";
+import { comoLista, useApi } from "@/lib/useApi";
+import { previoPorCrecimiento, previoPorDiferencia, textoAnterior, aNum, dinero, numero, porcentaje } from "@/lib/formato";
+import { COLORES, color } from "@/lib/tema";
+import { Etiqueta, Kpi, Pagina, Tabla, Tarjeta } from "@/components/ui";
+import { BarraProgreso, BarrasHorizontales, Dona, DispersionCuadrantes, Pareto, SerieTiempo } from "@/components/graficas";
+import { pivotarMensual } from "@/lib/pivote";
 
-// COMPONENTES
-const ProductMarginScatterChart = dynamic(() => import("@/components/ProductMarginScatterChart"), { ssr: false });
-const CategoryPerformanceChart = dynamic(() => import("@/components/CategoryPerformanceChart"), { ssr: false });
-const CategoryMixChart = dynamic(() => import("@/components/CategoryMixChart"), { ssr: false });
-const PortfolioParetoChart = dynamic(() => import("@/components/PortfolioParetoChart"), { ssr: false });
-const TopProductsChart = dynamic(() => import("@/components/TopProductChart"), { ssr: false });
-
-export default function PortfolioPage() {
+export default function VentasPorProducto() {
   const { filters } = useFilters();
-  const [data, setData] = useState<any>(null);
+  const kpis = useApi<any>("/api/portfolio-kpis", filters);
+  const top = useApi("/api/top-products", filters);
+  const categorias = useApi("/api/category-performance", filters);
+  const pareto = useApi("/api/portfolio-pareto", filters);
+  const margen = useApi("/api/product-margin-analysis", filters);
+  const tendencia = useApi("/api/ventas-mensual-categoria", filters);
 
-  useEffect(() => {
-    const query = new URLSearchParams(filters).toString();
+  const k = kpis.datos ?? {};
 
-    fetch(`/api/portfolio-kpis?${query}`)
-      .then((res) => res.json())
-      .then(setData);
-  }, [filters]);
+  // Cada categoría conserva siempre el mismo color en toda la página.
+  const colorCategoria = useMemo(() => {
+    const nombres = comoLista(categorias.datos).map((c) => c.category_name as string).sort((a, b) => a.localeCompare(b, "es"));
+    return (nombre: string) => color(Math.max(0, nombres.indexOf(nombre)));
+  }, [categorias.datos]);
 
-  if (!data)
-    return (
-      <div className="min-h-screen bg-[#0f1015] p-10 text-gray-400 flex items-center justify-center">
-        Cargando métricas de portafolio...
-      </div>
-    );
-
-  // 🔹 VARIABLES PRINCIPALES
-  const totalSales = Number(data.total_sales) || 0;
-  const grossProfit = Number(data.gross_profit) || 0;
-  const avgMargin = Number(data.avg_margin) || 0;
-  const activeSkus = Number(data.active_skus) || 0;
-  const top20 = Number(data.top20_contribution) || 0;
-
-  // 🔹 VARIABLES DE TENDENCIA (Asegúrate de que tu API las devuelva)
-  const yoySales = Number(data.yoy_sales) || 0;
-  const yoyProfit = Number(data.yoy_profit) || 0;
-  const yoyMargin = Number(data.yoy_margin) || 0;
-  const yoySkus = Number(data.yoy_skus) || 0;
-  const yoyTop20 = Number(data.yoy_top20) || 0;
-
-  const formatMillions = (value: number) =>
-    `RD$ ${(value / 1_000_000).toFixed(1)}M`;
-
-  // 🔹 FUNCIÓN TREND
-  const Trend = (value: number) => {
-    const isPositive = value >= 0;
-    return (
-      <div className="mt-3 flex items-center text-sm">
-        <span className={`flex items-center font-medium ${isPositive ? "text-emerald-400" : "text-red-400"}`}>
-          {isPositive ? "▲" : "▼"} {Math.abs(value).toFixed(1)}%
-        </span>
-        <span className="text-gray-500 ml-2">vs Año Anterior</span>
-      </div>
-    );
+  const topProductos = useMemo(
+    () =>
+      comoLista(top.datos)
+        .map((p) => ({ nombre: p.product_name as string, valor: aNum(p.total_sales), color: colorCategoria(p.category_name) }))
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, 10),
+    [top.datos, colorCategoria],
+  );
+  const mixCategorias = useMemo(
+    () => comoLista(categorias.datos).map((c) => ({ nombre: c.category_name as string, valor: aNum(c.total_sales) })),
+    [categorias.datos],
+  );
+  const margenCategoria = useMemo(
+    () =>
+      comoLista(categorias.datos)
+        .map((c) => ({ nombre: c.category_name as string, valor: aNum(c.avg_margin_pct), color: colorCategoria(c.category_name) }))
+        .sort((a, b) => b.valor - a.valor),
+    [categorias.datos, colorCategoria],
+  );
+  const curvaPareto = useMemo(
+    () => comoLista(pareto.datos).map((p, i) => ({ etiqueta: i + 1, acumulado: aNum(p.cumulative_pct) })),
+    [pareto.datos],
+  );
+  const productos = useMemo(
+    () =>
+      comoLista(margen.datos).map((p) => ({
+        nombre: p.product_name as string,
+        categoria: p.category_name as string,
+        ventas: aNum(p.total_sales),
+        utilidad: aNum(p.gross_profit),
+        unidades: aNum(p.total_units),
+        margen: aNum(p.avg_margin_pct),
+      })),
+    [margen.datos],
+  );
+  const lineas = useMemo(() => pivotarMensual(comoLista(tendencia.datos)), [tendencia.datos]);
+  const nombresCategorias = useMemo(() => comoLista(categorias.datos).map((c) => c.category_name as string).sort((a, b) => a.localeCompare(b, "es")), [categorias.datos]);
+  const mediana = (v: number[]) => {
+    const o = [...v].sort((a, b) => a - b);
+    return o.length ? (o.length % 2 ? o[(o.length - 1) / 2] : (o[o.length / 2 - 1] + o[o.length / 2]) / 2) : 0;
   };
+  const puntos = useMemo(() => productos.map((p) => ({ nombre: p.nombre, grupo: p.categoria, x: p.ventas, y: p.margen, z: p.unidades })), [productos]);
+  const gruposDisp = nombresCategorias.map((n) => ({ nombre: n, color: colorCategoria(n) }));
+  const margenMax = Math.max(...productos.map((p) => p.margen), 1);
+  const cargandoKpi = kpis.cargando && !kpis.datos;
 
   return (
-    <div className="min-h-screen bg-[#0f1015] p-6 md:p-10 space-y-8 font-sans">
-      
-      {/* 🔹 KPIs CON ICONOS Y TENDENCIAS */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 md:gap-6">
-        
-        {/* KPI 1: Ventas Totales */}
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Ventas Totales</span>
-            <div className="p-2 bg-blue-500/20 text-blue-400 rounded-lg">
-              <DollarSign size={20} />
-            </div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {formatMillions(totalSales)}
-          </span>
-          {Trend(yoySales)}
-        </div>
-
-        {/* KPI 2: Utilidad Bruta */}
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Utilidad Bruta</span>
-            <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-lg">
-              <TrendingUp size={20} />
-            </div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {formatMillions(grossProfit)}
-          </span>
-          {Trend(yoyProfit)}
-        </div>
-
-        {/* KPI 3: Margen Promedio */}
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Margen Promedio</span>
-            <div className="p-2 bg-purple-500/20 text-purple-400 rounded-lg">
-              <Percent size={20} />
-            </div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {avgMargin.toFixed(1)}%
-          </span>
-          {Trend(yoyMargin)}
-        </div>
-
-        {/* KPI 4: SKUs Activos */}
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">SKUs Activos</span>
-            <div className="p-2 bg-orange-500/20 text-orange-400 rounded-lg">
-              <Package size={20} />
-            </div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {activeSkus.toLocaleString()}
-          </span>
-          {Trend(yoySkus)}
-        </div>
-
-        {/* KPI 5: Top 20% Contribución */}
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Top 20% Contrib.</span>
-            <div className="p-2 bg-cyan-500/20 text-cyan-400 rounded-lg">
-              <PieChart size={20} />
-            </div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {top20.toFixed(1)}%
-          </span>
-          {Trend(yoyTop20)}
-        </div>
+    <Pagina titulo="Ventas por producto" descripcion="Qué productos y categorías generan las ventas y la utilidad.">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <Kpi titulo="Ventas totales" valor={dinero(k.total_sales)} variacion={k.yoy_sales} anterior={textoAnterior(filters.year, dinero(previoPorCrecimiento(k.total_sales, k.yoy_sales)))} icono={DollarSign} acento="azul" cargando={cargandoKpi} />
+        <Kpi titulo="Utilidad bruta" valor={dinero(k.gross_profit)} variacion={k.yoy_profit} anterior={textoAnterior(filters.year, dinero(previoPorCrecimiento(k.gross_profit, k.yoy_profit)))} icono={TrendingUp} acento="verde" cargando={cargandoKpi} />
+        <Kpi titulo="Margen promedio" valor={porcentaje(k.avg_margin)} variacion={k.yoy_margin} anterior={textoAnterior(filters.year, porcentaje(previoPorDiferencia(k.avg_margin, k.yoy_margin)))} icono={Percent} acento="violeta" cargando={cargandoKpi} />
+        <Kpi titulo="Productos con venta" valor={numero(k.active_skus)} nota="en el catálogo" icono={Package} acento="ambar" cargando={cargandoKpi} />
+        <Kpi titulo="Concentración 80/20" valor={porcentaje(k.top20_contribution)} nota="de ventas viene del 20 % de productos" icono={PieChart} acento="turquesa" cargando={cargandoKpi} />
       </div>
 
-      {/* 🔹 SCATTER CENTRAL */}
-      <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-        <h2 className="text-lg font-medium text-white mb-6">
-          Ventas vs Margen por Producto
-        </h2>
-        <div className="h-[400px]">
-           <ProductMarginScatterChart filters={filters} />
-        </div>
-      </div>
-
-      {/* 🔹 CATEGORÍAS + MIX */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">
-            Desempeño por Categoría
-          </h2>
-          <div className="h-[350px]">
-            <CategoryPerformanceChart filters={filters} />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+        <Tarjeta
+          titulo="Los 10 productos que más venden" acento="naranja" icono={Package}
+          subtitulo="Ventas en pesos; el color indica la categoría"
+          alto={400}
+          className="xl:col-span-3"
+          estado={{ cargando: top.cargando && !top.datos, error: top.error, vacio: !topProductos.length, reintentar: top.reintentar }}
+        >
+          <div className="flex h-full flex-col">
+            <div className="min-h-0 flex-1">
+              <BarrasHorizontales datos={topProductos} anchoEtiquetas={170} />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2.5">
+              {nombresCategorias.map((n) => (
+                <span key={n} className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorCategoria(n) }} />
+                  {n}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
+        </Tarjeta>
 
-        <div className="lg:col-span-5 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">
-            Mix de Portafolio
-          </h2>
-          <div className="h-[350px]">
-            <CategoryMixChart filters={filters} />
-          </div>
-        </div>
+        <Tarjeta
+          titulo="Ventas por categoría" acento="azul" icono={PieChart}
+          subtitulo="Participación en el total"
+          alto={400}
+          className="xl:col-span-2"
+          estado={{ cargando: categorias.cargando && !categorias.datos, error: categorias.error, vacio: !mixCategorias.length, reintentar: categorias.reintentar }}
+        >
+          <Dona datos={mixCategorias} />
+        </Tarjeta>
       </div>
 
-      {/* 🔹 PARETO */}
-      <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-        <h2 className="text-lg font-medium text-white mb-6">
-          Análisis Pareto 80/20 del Portafolio
-        </h2>
-        <div className="h-[400px]">
-          <PortfolioParetoChart filters={filters} />
-        </div>
+      <Tarjeta
+        titulo="Tendencia mensual por categoría" acento="azul" icono={LineChart}
+        subtitulo="Cómo evoluciona la venta de cada categoría durante el periodo"
+        alto={320}
+        estado={{ cargando: tendencia.cargando && !tendencia.datos, error: tendencia.error, vacio: !lineas.datos.length, reintentar: tendencia.reintentar }}
+      >
+        <SerieTiempo datos={lineas.datos} series={lineas.claves.map((c) => ({ clave: c, nombre: c, color: colorCategoria(c), tipo: "linea" as const }))} />
+      </Tarjeta>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <Tarjeta
+          titulo="Margen por categoría" acento="verde" icono={BarChart3}
+          subtitulo="Qué categorías dejan más utilidad por cada peso vendido"
+          alto={300}
+          estado={{ cargando: categorias.cargando && !categorias.datos, error: categorias.error, vacio: !margenCategoria.length, reintentar: categorias.reintentar }}
+        >
+          <BarrasHorizontales datos={margenCategoria} formato={(n) => porcentaje(n)} anchoEtiquetas={170} />
+        </Tarjeta>
+
+        <Tarjeta
+          titulo="Concentración de ventas (Pareto)" acento="violeta" icono={LineChart}
+          subtitulo="Cuántos productos hacen falta para llegar al 80 % de las ventas"
+          alto={300}
+          estado={{ cargando: pareto.cargando && !pareto.datos, error: pareto.error, vacio: !curvaPareto.length, reintentar: pareto.reintentar }}
+        >
+          <Pareto datos={curvaPareto} etiquetaX="Productos ordenados por ventas" />
+        </Tarjeta>
       </div>
 
-      {/* 🔹 TOP PRODUCTOS */}
-      <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-        <h2 className="text-lg font-medium text-white mb-6">
-          Top 20 Productos Más Vendidos
-        </h2>
-        <div className="h-[500px]">
-          <TopProductsChart filters={filters} />
-        </div>
-      </div>
+      <Tarjeta
+        titulo="Mapa de productos: ¿cuáles son estrellas?" acento="naranja" icono={Crosshair}
+        subtitulo="Cada burbuja es un producto: a la derecha vende más, arriba deja más margen; el tamaño son las unidades. Las líneas marcan el valor típico."
+        alto={460}
+        estado={{ cargando: margen.cargando && !margen.datos, error: margen.error, vacio: !puntos.length, reintentar: margen.reintentar }}
+      >
+        <DispersionCuadrantes
+          puntos={puntos}
+          grupos={gruposDisp}
+          refX={mediana(puntos.map((p) => p.x))}
+          refY={mediana(puntos.map((p) => p.y))}
+          etiquetaX="Ventas"
+          etiquetaY="Margen"
+          nombreZ="Unidades"
+          cuadrantes={{ arribaDer: "Estrellas", arribaIzq: "Oportunidad: dar a conocer", abajoDer: "Venden pero dejan poco", abajoIzq: "A revisar" }}
+        />
+      </Tarjeta>
 
-    </div>
+      <Tarjeta
+        titulo="Rentabilidad por producto" acento="cielo" icono={Table2}
+        subtitulo="Haz clic en una columna para ordenar"
+        estado={{ cargando: margen.cargando && !margen.datos, error: margen.error, vacio: !productos.length, reintentar: margen.reintentar }}
+      >
+        <Tabla
+          ordenInicial={{ clave: "ventas", desc: true }}
+          filas={productos}
+          columnas={[
+            { clave: "nombre", titulo: "Producto", valor: (p) => p.nombre, celda: (p) => <span className="font-medium text-slate-800">{p.nombre}</span> },
+            { clave: "categoria", titulo: "Categoría", valor: (p) => p.categoria, celda: (p) => <Etiqueta texto={p.categoria} color={colorCategoria(p.categoria)} /> },
+            { clave: "ventas", titulo: "Ventas", alinear: "der", valor: (p) => p.ventas, celda: (p) => dinero(p.ventas) },
+            { clave: "unidades", titulo: "Unidades", alinear: "der", valor: (p) => p.unidades, celda: (p) => numero(p.unidades) },
+            { clave: "utilidad", titulo: "Utilidad", alinear: "der", valor: (p) => p.utilidad, celda: (p) => dinero(p.utilidad) },
+            {
+              clave: "margen",
+              titulo: "Margen",
+              ancho: "190px",
+              valor: (p) => p.margen,
+              celda: (p) => (
+                <div className="flex items-center gap-3">
+                  <span className="w-16 shrink-0 whitespace-nowrap text-right">{porcentaje(p.margen)}</span>
+                  <BarraProgreso valor={p.margen} maximo={margenMax} color={COLORES.verde} />
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Tarjeta>
+    </Pagina>
   );
 }

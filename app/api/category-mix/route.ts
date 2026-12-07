@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import { Pool } from "pg";
+import { consultar } from "@/lib/db";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
 
 export async function GET(req: Request) {
   try {
@@ -16,7 +13,7 @@ export async function GET(req: Request) {
       yearFilter = `WHERE d.year = ${Number(year)}`;
     }
 
-    const result = await pool.query(`
+    const result = await consultar(`
       SELECT 
         cat.category_name,
         SUM(f.net_amount) AS total_sales

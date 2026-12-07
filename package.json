@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "demo:probar": "node scripts/demo/generar-demo.mjs",
+    "demo:cargar": "node --env-file=.env.local scripts/demo/generar-demo.mjs --cargar",
+    "demo:estado": "node --env-file=.env.local scripts/demo/estado.mjs",
+    "demo:variables": "node --env-file=.env.local scripts/demo/revisar-variables.mjs"
   },
   "dependencies": {
     "axios": "^1.13.5",

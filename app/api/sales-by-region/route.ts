@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Pool } from "pg";
+import { consultar } from "@/lib/db";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,13 +34,7 @@ export async function GET(request: NextRequest) {
 
     const query = `
       SELECT 
-        CASE 
-          WHEN c.region = 'Ozama' THEN 'Capital'
-          WHEN c.region IN ('Cibao Norte','Cibao Sur','Cibao Central','Cibao Nordeste','Cibao Noroeste') THEN 'Norte'
-          WHEN c.region IN ('Enriquillo','Valdesia') THEN 'Sur'
-          WHEN c.region IN ('Yuma','Este') THEN 'Este'
-          ELSE 'Otros'
-        END AS region_group,
+        c.region AS region_group,
         SUM(f.net_amount) AS total_sales
       FROM retail_scope_rd.fact_orders f
       JOIN retail_scope_rd.dim_store s 
@@ -53,11 +44,11 @@ export async function GET(request: NextRequest) {
       LEFT JOIN retail_scope_rd.dim_distributor d
         ON f.distributor_id = d.distributor_id
       ${whereSQL}
-      GROUP BY region_group
+      GROUP BY c.region
       ORDER BY total_sales DESC
     `;
 
-    const result = await pool.query(query, values);
+    const result = await consultar(query, values);
 
     return NextResponse.json(result.rows);
 

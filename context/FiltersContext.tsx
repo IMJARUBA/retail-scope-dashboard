@@ -6,7 +6,7 @@ const FiltersContext = createContext<any>(null);
 
 export function FiltersProvider({ children }: any) {
   const [filters, setFilters] = useState({
-    year: "2024",
+    year: "2026",
     region: "ALL",
     distributor: "ALL",
   });
