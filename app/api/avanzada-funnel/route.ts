@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Pool } from "pg";
+import { consultar } from "@/lib/db";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 export async function GET(request: NextRequest) {
   try {
@@ -35,7 +34,7 @@ export async function GET(request: NextRequest) {
         COUNT(CASE WHEN total_orders >= 7 THEN 1 END) AS "VIP (7+ compras)"
       FROM customer_orders;
     `;
-    const result = await pool.query(query, values);
+    const result = await consultar(query, values);
     
     // Transformamos la fila a un formato que el FunnelChart entienda [{name: "", value: X}]
     const row = result.rows[0];

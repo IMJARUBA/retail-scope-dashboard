@@ -1,154 +1,138 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import dynamic from "next/dynamic";
-import { Users, UserPlus, Repeat, ShoppingBag } from "lucide-react";
+import { Repeat, ShoppingBag, UserPlus, Users, LineChart, Map as IconoMapa, PieChart, Table2 } from "lucide-react";
 
 import { useFilters } from "@/context/FiltersContext";
+import { comoLista, useApi } from "@/lib/useApi";
+import { previoPorCrecimiento, previoPorDiferencia, textoAnterior, aNum, dinero, dineroCompleto, mesCorto, numero, porcentaje } from "@/lib/formato";
+import { COLORES, color } from "@/lib/tema";
+import { Esqueleto, Kpi, Pagina, Tabla, Tarjeta, Etiqueta } from "@/components/ui";
+import { BarrasHorizontales, Dona, Pareto, SerieTiempo } from "@/components/graficas";
 
-const CustomerEvolutionChart = dynamic(() => import("@/components/CustomerEvolutionChart"), { ssr: false });
-const CustomerSegmentChart = dynamic(() => import("@/components/CustomerSegmentChart"), { ssr: false });
-const TopCustomersChart = dynamic(() => import("@/components/TopCustomerChart"), { ssr: false });
-const CustomerParetoChart = dynamic(() => import("@/components/CustomerParetoChart"), { ssr: false });
-const CustomerSegmentPerformanceChart = dynamic(() => import("@/components/CustomerSegmentPerformanceChart"), { ssr: false });
-const CustomerMap = dynamic(() => import("@/components/CustomerMap"), { ssr: false });
+const MapaVentas = dynamic(() => import("@/components/MapaVentas"), { ssr: false, loading: () => <Esqueleto className="h-full w-full" /> });
 
-export default function CustomersPage() {
+export default function VentasPorCliente() {
   const { filters } = useFilters();
-  const [data, setData] = useState<any>(null);
+  const kpis = useApi<any>("/api/customer-kpis", filters);
+  const evolucion = useApi("/api/customer-evolution", filters);
+  const segmentos = useApi("/api/customer-segment", filters);
+  const rendimiento = useApi("/api/customer-segment-performance", filters);
+  const top = useApi("/api/customer-top", filters);
+  const pareto = useApi("/api/customer-pareto", filters);
 
-  useEffect(() => {
-    const query = new URLSearchParams(filters).toString();
-    fetch(`/api/customer-kpis?${query}`)
-      .then(res => res.json())
-      .then(setData);
-  }, [filters]);
+  const k = kpis.datos ?? {};
+  const cargandoKpi = kpis.cargando && !kpis.datos;
 
-  if (!data) return <div className="min-h-screen bg-[#0f1015] text-gray-400 flex items-center justify-center">Cargando métricas de clientes...</div>;
-
-  const activeCustomers = Number(data.active_customers) || 0;
-  const newCustomers = Number(data.new_customers) || 0;
-  const retentionRate = Number(data.retention_rate) || 0;
-  const avgTicket = Number(data.avg_ticket_per_customer) || 0;
-
-  const yoyActive = Number(data.yoy_active) || 0;
-  const yoyNew = Number(data.yoy_new) || 0;
-  const yoyRetention = Number(data.yoy_retention) || 0;
-  const yoyTicket = Number(data.yoy_ticket) || 0;
-
-  const Trend = (value: number) => {
-    const isPositive = value >= 0;
-    return (
-      <div className="mt-3 flex items-center text-sm">
-        <span className={`flex items-center font-medium ${isPositive ? "text-emerald-400" : "text-red-400"}`}>
-          {isPositive ? "▲" : "▼"} {Math.abs(value).toFixed(1)}%
-        </span>
-        <span className="text-gray-500 ml-2">vs Año Anterior</span>
-      </div>
-    );
-  };
+  const serieClientes = useMemo(
+    () => comoLista(evolucion.datos).map((m) => ({ etiqueta: mesCorto(m.month), activos: aNum(m.active_customers), nuevos: aNum(m.new_customers) })),
+    [evolucion.datos],
+  );
+  const donaSegmentos = useMemo(
+    () => comoLista(segmentos.datos).map((s) => ({ nombre: s.customer_segment as string, valor: aNum(s.total_customers) })),
+    [segmentos.datos],
+  );
+  const filasSegmentos = useMemo(
+    () =>
+      comoLista(rendimiento.datos).map((s, i) => ({
+        nombre: s.customer_segment as string,
+        color: color(i),
+        ventas: aNum(s.total_sales),
+        ticket: aNum(s.avg_ticket),
+        frecuencia: aNum(s.avg_frequency),
+        margen: aNum(s.avg_margin),
+      })),
+    [rendimiento.datos],
+  );
+  const topClientes = useMemo(
+    () =>
+      comoLista(top.datos)
+        .slice(0, 10)
+        .map((c) => ({ nombre: c.full_name as string, valor: aNum(c.total_sales), color: COLORES.turquesa })),
+    [top.datos],
+  );
+  const curva = useMemo(
+    () => comoLista(pareto.datos).map((p, i) => ({ etiqueta: i + 1, acumulado: aNum(p.cumulative_pct) })),
+    [pareto.datos],
+  );
 
   return (
-    <div className="min-h-screen bg-[#0f1015] p-6 md:p-10 space-y-8 font-sans">
-      
-      {/* 🔹 KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Clientes Activos</span>
-            <div className="p-2 bg-blue-500/20 text-blue-400 rounded-lg"><Users size={20} /></div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {activeCustomers.toLocaleString()}
-          </span>
-          {Trend(yoyActive)}
-        </div>
-
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Nuevos Clientes</span>
-            <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-lg"><UserPlus size={20} /></div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {newCustomers.toLocaleString()}
-          </span>
-          {Trend(yoyNew)}
-        </div>
-
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Tasa de Retención</span>
-            <div className="p-2 bg-purple-500/20 text-purple-400 rounded-lg"><Repeat size={20} /></div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            {retentionRate.toFixed(1)}%
-          </span>
-          {Trend(yoyRetention)}
-        </div>
-
-        <div className="bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-400">Gasto Prom. (ARPU)</span>
-            <div className="p-2 bg-amber-500/20 text-amber-400 rounded-lg"><ShoppingBag size={20} /></div>
-          </div>
-          <span className="text-2xl md:text-3xl font-semibold text-white tracking-wide">
-            RD$ {avgTicket.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-          </span>
-          {Trend(yoyTicket)}
-        </div>
+    <Pagina titulo="Ventas por cliente" descripcion="Quiénes compran, cuántos son nuevos, cuántos regresan y dónde están.">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi titulo="Clientes activos" valor={numero(k.active_customers)} variacion={k.yoy_active} anterior={textoAnterior(filters.year, numero(previoPorCrecimiento(k.active_customers, k.yoy_active)))} icono={Users} acento="azul" cargando={cargandoKpi} />
+        <Kpi titulo="Clientes nuevos" valor={numero(k.new_customers)} variacion={k.yoy_new} anterior={textoAnterior(filters.year, numero(previoPorCrecimiento(k.new_customers, k.yoy_new)))} icono={UserPlus} acento="verde" cargando={cargandoKpi} />
+        <Kpi titulo="Retención" valor={porcentaje(k.retention_rate)} variacion={k.yoy_retention} anterior={textoAnterior(filters.year, porcentaje(previoPorDiferencia(k.retention_rate, k.yoy_retention)))} nota="clientes que regresan" icono={Repeat} acento="violeta" cargando={cargandoKpi} />
+        <Kpi titulo="Compra por cliente" valor={dineroCompleto(k.avg_ticket_per_customer)} variacion={k.yoy_ticket} anterior={textoAnterior(filters.year, dineroCompleto(previoPorCrecimiento(k.avg_ticket_per_customer, k.yoy_ticket)))} icono={ShoppingBag} acento="ambar" cargando={cargandoKpi} />
       </div>
 
-      {/* 🔹 MAPA & EVOLUCIÓN */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 bg-[#191c24] rounded-xl p-6 border border-gray-800/50 flex flex-col">
-          <h2 className="text-lg font-medium text-white mb-6">Mapa de Cobertura de Clientes</h2>
-          <div className="flex-1 border border-gray-800/50 rounded-xl overflow-hidden min-h-[400px]">
-            <CustomerMap filters={filters} />
-          </div>
-        </div>
-
-        <div className="lg:col-span-6 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">Evolución de Base de Clientes</h2>
-          <div className="h-[400px]">
-            <CustomerEvolutionChart filters={filters} />
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+        <Tarjeta titulo="Dónde están los clientes" acento="turquesa" icono={IconoMapa} subtitulo="Clientes que compraron, por ciudad" alto={400} className="xl:col-span-3">
+          <MapaVentas ruta="/api/customer-map" campo="total_customers" formato={numero} etiqueta="Clientes" />
+        </Tarjeta>
+        <Tarjeta
+          titulo="Clientes por segmento" acento="violeta" icono={PieChart}
+          subtitulo="Cómo se reparte la base de clientes"
+          alto={400}
+          className="xl:col-span-2"
+          estado={{ cargando: segmentos.cargando && !segmentos.datos, error: segmentos.error, vacio: !donaSegmentos.length, reintentar: segmentos.reintentar }}
+        >
+          <Dona datos={donaSegmentos} formato={numero} />
+        </Tarjeta>
       </div>
 
-      {/* 🔹 SEGMENTACIÓN Y PARETO */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">Segmentación de Clientes</h2>
-          <div className="h-[350px]">
-            <CustomerSegmentChart filters={filters} />
-          </div>
-        </div>
+      <Tarjeta
+        titulo="Clientes activos y nuevos por mes" acento="azul" icono={LineChart}
+        subtitulo="Cuántos compraron cada mes y cuántos lo hicieron por primera vez"
+        alto={300}
+        estado={{ cargando: evolucion.cargando && !evolucion.datos, error: evolucion.error, vacio: !serieClientes.length, reintentar: evolucion.reintentar }}
+      >
+        <SerieTiempo
+          datos={serieClientes}
+          formato={numero}
+          series={[
+            { clave: "activos", nombre: "Clientes activos", color: COLORES.azul, tipo: "area" },
+            { clave: "nuevos", nombre: "Clientes nuevos", color: COLORES.verde, tipo: "barra" },
+          ]}
+        />
+      </Tarjeta>
 
-        <div className="lg:col-span-8 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">Análisis Pareto 80/20</h2>
-          <div className="h-[350px]">
-            <CustomerParetoChart filters={filters} />
-          </div>
-        </div>
+      <Tarjeta
+        titulo="Qué aporta cada segmento" acento="cielo" icono={Table2}
+        estado={{ cargando: rendimiento.cargando && !rendimiento.datos, error: rendimiento.error, vacio: !filasSegmentos.length, reintentar: rendimiento.reintentar }}
+      >
+        <Tabla
+          altoMax={300}
+          filas={filasSegmentos}
+          ordenInicial={{ clave: "ventas", desc: true }}
+          columnas={[
+            { clave: "nombre", titulo: "Segmento", valor: (s) => s.nombre, celda: (s) => <Etiqueta texto={s.nombre} color={s.color} /> },
+            { clave: "ventas", titulo: "Ventas", alinear: "der", valor: (s) => s.ventas, celda: (s) => dinero(s.ventas) },
+            { clave: "ticket", titulo: "Ticket promedio", alinear: "der", valor: (s) => s.ticket, celda: (s) => dineroCompleto(s.ticket) },
+            { clave: "frecuencia", titulo: "Compras por cliente", alinear: "der", valor: (s) => s.frecuencia, celda: (s) => s.frecuencia.toFixed(1) },
+            { clave: "margen", titulo: "Margen", alinear: "der", valor: (s) => s.margen, celda: (s) => porcentaje(s.margen) },
+          ]}
+        />
+      </Tarjeta>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <Tarjeta
+          titulo="Los 10 clientes que más compran" acento="naranja" icono={Users}
+          subtitulo="Ventas acumuladas en el periodo"
+          alto={360}
+          estado={{ cargando: top.cargando && !top.datos, error: top.error, vacio: !topClientes.length, reintentar: top.reintentar }}
+        >
+          <BarrasHorizontales datos={topClientes} anchoEtiquetas={150} />
+        </Tarjeta>
+        <Tarjeta
+          titulo="Concentración de clientes (Pareto)" acento="violeta" icono={LineChart}
+          subtitulo="Qué parte de las ventas aportan los 50 mejores clientes"
+          alto={360}
+          estado={{ cargando: pareto.cargando && !pareto.datos, error: pareto.error, vacio: !curva.length, reintentar: pareto.reintentar }}
+        >
+          <Pareto datos={curva} etiquetaX="Clientes ordenados por ventas" />
+        </Tarjeta>
       </div>
-
-      {/* 🔹 DESEMPEÑO POR SEGMENTO & TOP CLIENTES */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">Desempeño por Segmento</h2>
-          <div className="h-[420px]">
-            <CustomerSegmentPerformanceChart filters={filters} />
-          </div>
-        </div>
-
-        <div className="lg:col-span-6 bg-[#191c24] rounded-xl p-6 border border-gray-800/50">
-          <h2 className="text-lg font-medium text-white mb-6">Top 20 Clientes por Ventas</h2>
-          <div className="h-[420px]">
-            <TopCustomersChart filters={filters} />
-          </div>
-        </div>
-      </div>
-
-    </div>
+    </Pagina>
   );
 }

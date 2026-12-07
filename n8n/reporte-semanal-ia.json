@@ -1,0 +1,75 @@
+{
+  "name": "Retail Scope - Reporte semanal con IA",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Reporte semanal con IA\n1. Cada lunes a las 7:00 se activa solo.\n2. Le pregunta al asistente de Retail Scope cómo le fue al negocio.\n3. Le da formato al texto.\n4. Lo envía por correo.\n\nCambia la dirección en el nodo 'Preguntar a la IA' por la de tu demo publicada.",
+        "height": 220,
+        "width": 360
+      },
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-120, -140]
+    },
+    {
+      "parameters": {
+        "rule": { "interval": [ { "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 7 } ] }
+      },
+      "name": "Cada lunes 7:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://TU-DEMO.vercel.app/api/asistente",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [ { "name": "Cookie", "value": "giro=ferreteria" } ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ pregunta: 'Haz un resumen ejecutivo corto de 2026: ventas totales contra 2025, los 3 estados que más venden, las 3 categorías con más ventas y qué vendedores no llegaron a su meta. Termina con una recomendación.' }) }}"
+      },
+      "name": "Preguntar a la IA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 140]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a1", "name": "asunto", "value": "={{ 'Resumen semanal de ventas · ' + $now.setLocale('es').toFormat('dd LLLL yyyy') }}", "type": "string" },
+            { "id": "a2", "name": "cuerpo", "value": "={{ 'Hola,\n\nEste es el resumen de la semana, preparado automáticamente con inteligencia artificial:\n\n' + $json.respuesta + '\n\nDatos consultados: ' + ($json.consultas || []).join(', ') + '\n\nRetail Scope' }}", "type": "string" }
+          ]
+        }
+      },
+      "name": "Dar formato al correo",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 140]
+    },
+    {
+      "parameters": {
+        "fromEmail": "reportes@tu-empresa.com",
+        "toEmail": "direccion@tu-empresa.com",
+        "subject": "={{ $json.asunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.cuerpo }}",
+        "options": {}
+      },
+      "name": "Enviar correo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [720, 140],
+      "credentials": { "smtp": { "id": "CONFIGURAR", "name": "Correo de la empresa (SMTP)" } }
+    }
+  ],
+  "connections": {
+    "Cada lunes 7:00": { "main": [ [ { "node": "Preguntar a la IA", "type": "main", "index": 0 } ] ] },
+    "Preguntar a la IA": { "main": [ [ { "node": "Dar formato al correo", "type": "main", "index": 0 } ] ] },
+    "Dar formato al correo": { "main": [ [ { "node": "Enviar correo", "type": "main", "index": 0 } ] ] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

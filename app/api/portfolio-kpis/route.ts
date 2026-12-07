@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import { Pool } from "pg";
+import { consultar } from "@/lib/db";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
 
 export async function GET(req: Request) {
   try {
@@ -141,7 +138,7 @@ export async function GET(req: Request) {
       CROSS JOIN top20_py toppy;
     `;
 
-    const result = await pool.query(query, values);
+    const result = await consultar(query, values);
     const row = result.rows[0] || {};
 
     // 4. Extracción Segura de Variables

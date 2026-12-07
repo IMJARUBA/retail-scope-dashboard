@@ -1,26 +1,82 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --fondo: #f8fafc;
+  --texto: #1e293b;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@theme {
+  --font-weight-medium: 400;
+  --font-weight-semibold: 450;
+  --font-weight-bold: 500;
+  --font-weight-extrabold: 550;
+  --font-weight-black: 600;
+}
+
+html {
+  min-height: 100%;
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100%;
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-weight: 350;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+/* Mapas */
+.leaflet-container {
+  background: #eef2f7;
+  font-family: inherit;
+}
+.etiqueta-mapa {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #1e293b;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+}
+.etiqueta-mapa::before {
+  display: none;
+}
+
+/* Las gráficas no muestran el recuadro de enfoque del navegador */
+.recharts-wrapper,
+.recharts-surface,
+.recharts-wrapper *:focus {
+  outline: none;
+}
+
+/* Flujo animado de IA */
+@keyframes flujo-desplazar {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.flujo-linea {
+  animation: flujo-desplazar 1s linear infinite;
+}
+@keyframes flujo-latido {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.1; }
+}
+.flujo-pulso {
+  animation: flujo-latido 1.6s ease-in-out infinite;
 }

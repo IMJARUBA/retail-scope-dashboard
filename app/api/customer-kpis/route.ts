@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Pool } from "pg";
+import { consultar } from "@/lib/db";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
 
 export async function GET(request: NextRequest) {
   try {
@@ -134,7 +131,7 @@ export async function GET(request: NextRequest) {
       FROM cy_stats, py_stats, cy_new, py_new;
     `;
 
-    const result = await pool.query(query, values);
+    const result = await consultar(query, values);
     const row = result.rows[0] || {};
 
     // 4. Extracción de Variables Segura
