@@ -33,7 +33,7 @@ const LIMITE = { type: "integer", minimum: 1, maximum: 15, description: "Cuánto
 
 const HERRAMIENTAS = [
   { nombre: "resumen_ventas", descripcion: "Ventas totales, utilidad, margen, número de pedidos y ticket promedio de un año, comparado contra el año anterior.", parametros: { anio: ANIO }, etiqueta: "Resumen de ventas" },
-  { nombre: "ventas_por_estado", descripcion: "Ventas por estado de México, de mayor a menor.", parametros: { anio: ANIO, limite: LIMITE }, etiqueta: "Ventas por estado" },
+  { nombre: "ventas_por_estado", descripcion: "Ventas de los 32 estados de México (lista completa, de mayor a menor).", parametros: { anio: ANIO }, etiqueta: "Ventas por estado" },
   { nombre: "ventas_por_categoria", descripcion: "Ventas, utilidad y margen por categoría de producto.", parametros: { anio: ANIO }, etiqueta: "Ventas por categoría" },
   { nombre: "productos_mas_vendidos", descripcion: "Productos con más ventas, con su categoría, unidades y margen.", parametros: { anio: ANIO, limite: LIMITE }, etiqueta: "Productos más vendidos" },
   { nombre: "ventas_por_mes", descripcion: "Ventas mes a mes de un año.", parametros: { anio: { ...ANIO, description: "Año (obligatorio)." } }, requeridos: ["anio"], etiqueta: "Ventas por mes" },
@@ -70,7 +70,7 @@ async function ejecutar(nombre: string, args: any) {
       const r = await consultar(
         `SELECT c.region AS estado, ${delAnio(a)} AS ventas, ${delPrevio(a)} AS anterior FROM ${ES}.fact_orders f
          JOIN ${ES}.dim_store s ON f.store_id = s.store_id JOIN ${ES}.dim_city c ON s.city_id = c.city_id
-         ${a ? dosAnios : ""} GROUP BY 1 ORDER BY 2 DESC LIMIT ${lim(args?.limite)}`,
+         ${a ? dosAnios : ""} GROUP BY 1 ORDER BY 2 DESC`,
         v,
       );
       return r.rows.map((x) => ({ estado: x.estado, ventas: +x.ventas, ...contraAnterior(+x.ventas, +x.anterior) }));
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
   const pregunta = String(cuerpo?.pregunta ?? "").trim().slice(0, 400);
   if (pregunta.length < 2) return NextResponse.json({ error: "Escribe tu pregunta." }, { status: 400 });
   const historial = Array.isArray(cuerpo?.historial)
-    ? cuerpo.historial.slice(-6).map((m: any) => ({ role: m?.role === "assistant" ? "assistant" : "user", content: String(m?.content ?? "").slice(0, 1200) }))
+    ? cuerpo.historial.slice(-6).map((m: any) => ({ role: m?.role === "assistant" ? "assistant" : "user", content: String(m?.content ?? "").slice(0, 2500) }))
     : [];
 
   const giro = giroPorId((await cookies()).get(COOKIE_GIRO)?.value);
@@ -167,7 +167,7 @@ Reglas:
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${llave}` },
-        body: JSON.stringify({ model: MODELO, messages: mensajes, tools: herramientas, temperature: 0.2, max_tokens: 700 }),
+        body: JSON.stringify({ model: MODELO, messages: mensajes, tools: herramientas, temperature: 0.2, max_tokens: 1800 }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!r.ok) {
