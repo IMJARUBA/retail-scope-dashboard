@@ -14,6 +14,15 @@ export type Giro = {
 
 export const GIROS: Giro[] = [
   {
+    id: "consumo",
+    nombre: "Bebidas y enlatados",
+    marca: "Retail Scope",
+    descripcion: "Cadena de autoservicio con bebidas, chiles, salsas y vegetales enlatados",
+    schema: "demo_consumo",
+    moneda: "$",
+    mapa: { lat: 23.2, lng: -102.2, zoom: 4.75 },
+  },
+  {
     id: "retail",
     nombre: "Retail y distribución",
     marca: "Retail Scope",

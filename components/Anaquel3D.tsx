@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { GRIS, LIQUIDO, armar, lienzo, pintarEtiqueta, type Pieza } from "@/components/envases3d";
+import { GRIS, armar, lienzo, pintarEtiqueta, type Pieza } from "@/components/envases3d";
 import { BASE_MUEBLE, type Acomodo, type Producto } from "@/lib/anaquel";
 
 // Anaquel en 3D. Medidas: 1 unidad = 1 metro.
@@ -92,7 +92,7 @@ function precio(p: Producto) {
     c.fillText(p.marca, 12, 46, 296);
     c.font = "22px Arial";
     c.fillStyle = "#4b5563";
-    c.fillText(p.envase === "botella" || p.tamano === "355 ml" ? p.tamano : `${p.variedad} ${p.tamano}`, 12, 74, 190);
+    c.fillText(p.bebida ? p.tamano : `${p.variedad} ${p.tamano}`, 12, 74, 190);
     c.fillStyle = "#111827";
     c.textAlign = "right";
     c.font = "bold 54px Arial";
@@ -146,7 +146,7 @@ export default function Anaquel3D({
   tintes: Record<string, string> | null; // color por producto cuando se ve por fabricante, ventas, etc.
   fotos: Record<string, HTMLImageElement>; // etiquetas cargadas por marca
   onSeleccion: (id: string | null) => void;
-  capturar: React.RefObject<(() => string) | null>;
+  capturar: React.RefObject<(() => string | Promise<string>) | null>;
 }) {
   const caja = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena | null>(null);
@@ -378,7 +378,7 @@ export default function Anaquel3D({
       const y = r.y / 100;
       tabla(ancho, frio ? 0.008 : 0.015, fondo, 0, y - (frio ? 0.004 : 0.0075), 0, frio ? estandar("#cbd5e1", { metalness: 0.9, roughness: 0.25 }) : estandar("#f1f4f8"));
       tabla(ancho, 0.05, 0.006, 0, y - 0.03, fondo / 2 + 0.004, estandar("#e2e8f0", { metalness: 0.6, roughness: 0.3 }));
-      for (const b of acomodo.bloques) {
+      for (const b of r.bloques) {
         if (!b.ancho) continue;
         tabla(Math.max(0.004, b.ancho / 100 - 0.004), 0.007, 0.004, -ancho / 2 + (b.x + b.ancho / 2) / 100, y - 0.0035, fondo / 2 + 0.008, estandar(colorGrupo(b.id)));
       }
@@ -469,7 +469,7 @@ export default function Anaquel3D({
         if (parte.papel === "etiqueta") {
           m.map = mapa;
           m.needsUpdate = true;
-        } else if (parte.papel === "liquido") m.color.set(apagado ? "#dde1e6" : (tinte ?? LIQUIDO[s.p.grupo] ?? s.p.color));
+        } else if (parte.papel === "liquido") m.color.set(apagado ? "#dde1e6" : (tinte ?? s.p.liquido ?? s.p.color));
         else if (parte.papel === "tapa") m.color.set(apagado ? GRIS : color);
         else if (parte.papel === "metal") m.color.set(apagado ? "#eceef2" : "#dfe3e8");
       }
