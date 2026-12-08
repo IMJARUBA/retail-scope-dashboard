@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, Sparkles, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
+import { Activity, Boxes, Scale, Sparkles, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
 import { useGiro } from "@/context/GiroContext";
 
 const GRUPOS = [
@@ -16,7 +16,7 @@ const GRUPOS = [
       { nombre: "Ventas por estado", ruta: "/zonas", icono: MapPinned },
     ],
   },
-  { titulo: "Category management", items: [{ nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }] },
+  { titulo: "Category management", items: [{ nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }, { nombre: "Mercado vs. ventas", ruta: "/mercado", icono: Scale }] },
   { titulo: "Equipo comercial", items: [{ nombre: "Vendedores", ruta: "/fuerza", icono: Trophy }] },
   { titulo: "Análisis", items: [{ nombre: "Analítica avanzada", ruta: "/avanzada", icono: Activity }] },
   { titulo: "Inteligencia artificial", items: [{ nombre: "Cómo funciona la IA", ruta: "/flujo-ia", icono: Sparkles }] },

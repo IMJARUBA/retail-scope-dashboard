@@ -116,6 +116,13 @@ export default function PaginaAnaquel() {
   const categoria = CATEGORIAS.find((c) => c.id === categoriaId)!;
   const temporada = categoria.escenarios.find((e) => e.id === temporadaId) ?? categoria.escenarios[0];
 
+  // Se puede llegar con una sucursal ya elegida: /anaquel?categoria=refrescos&sucursal=3
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (CATEGORIAS.some((c) => c.id === q.get("categoria"))) setCategoria(q.get("categoria")!);
+    if (Number(q.get("sucursal"))) setSucursal(Number(q.get("sucursal")));
+  }, []);
+
   useEffect(() => {
     fetch("/api/anaquel")
       .then((r) => r.json())

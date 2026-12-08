@@ -39,8 +39,8 @@ export default function GlobalFilters() {
       .catch(() => {});
   }, [giro.id]);
 
-  // El anaquel tiene sus propios controles: estos filtros de ventas no le aplican.
-  if (pathname === "/anaquel") return null;
+  // Las pantallas de category management tienen sus propios controles.
+  if (pathname === "/anaquel" || pathname === "/mercado") return null;
 
   return (
     <div className="sticky top-0 z-40 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-200 bg-white/90 py-3 pl-16 pr-5 backdrop-blur-md md:px-8">
