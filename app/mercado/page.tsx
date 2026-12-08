@@ -127,14 +127,14 @@ function Comparativo({ datos, categoria: c, zona }: { datos: Datos; categoria: C
 
   const foco = r.filas.find((f) => f.zona === elegida?.zona && f.segmento === elegida.segmento) ?? r.filas[0];
   // La gráfica sigue al renglón elegido en "Dónde actuar"
-  const serie = r.meses.map((mes) => {
+  const serie = useMemo(() => r.meses.map((mes) => {
     const del = (x: Envio) => x.mes === mes && x.zona === foco?.zona && x.segmento === foco.segmento;
     return {
       etiqueta: mesConAnio(`${mes}-01`),
       comprado: suma(r.ventas.filter((v) => del(v) && v.fabricante === c.nuestro), (v) => v.monto),
       facturado: suma(r.envios.filter(del), (v) => v.monto),
     };
-  });
+  }), [r, c, foco]);
   const sucursales = useMemo(() => {
     const porSucursal = new Map<number, Visita[]>();
     for (const v of datos.visitas) if (v.categoria === c.id && v.zona === foco?.zona) porSucursal.set(v.sucursal, [...(porSucursal.get(v.sucursal) ?? []), v]);
