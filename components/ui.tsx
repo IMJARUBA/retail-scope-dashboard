@@ -41,7 +41,7 @@ const HEX: Record<Acento, string> = {
 };
 
 // ---------- Encabezado de página ----------
-export function Pagina({ titulo, descripcion, children }: { titulo: string; descripcion: string; children: ReactNode }) {
+export function Pagina({ titulo, descripcion, etiqueta, children }: { titulo: string; descripcion: string; etiqueta?: string; children: ReactNode }) {
   const { giro } = useGiro();
   return (
     <div className="space-y-5">
@@ -52,7 +52,7 @@ export function Pagina({ titulo, descripcion, children }: { titulo: string; desc
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-indigo-700">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-          Demostración · {giro.nombre}
+          {etiqueta ?? `Demostración · ${giro.nombre}`}
         </span>
       </header>
       {children}
