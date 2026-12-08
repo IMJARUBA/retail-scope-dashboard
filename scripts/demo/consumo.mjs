@@ -216,3 +216,40 @@ export function mercado(tiendas) {
   }
   return { ventas, envios, visitas };
 }
+
+// ---------- Promotoría: ruta de noviembre, agotados y productos por caducar ----------
+const CORTE = Date.UTC(2026, 10, 30); // cierre de noviembre 2026
+
+export function promotoria(tiendas, visitas) {
+  const rutas = [];
+  const agotados = [];
+  const caducidad = [];
+  for (const t of tiendas) {
+    const promotor = PROMOTORES[Math.floor(huella(`${t.nombre}|promotor`) * PROMOTORES.length)];
+    // Una visita planeada por semana
+    for (let semana = 0; semana < 4; semana++) {
+      const fecha = `2026-11-${String(2 + semana * 7 + Math.floor(huella(`${t.nombre}|ruta|${semana}`) * 5)).padStart(2, "0")}`;
+      const hecha = huella(`${t.nombre}|hecha|${semana}`) < 0.74 + huella(`asistencia|${promotor}`) * 0.25;
+      rutas.push([fecha, t.id, promotor, hecha, hecha ? 35 + Math.floor(huella(`${t.nombre}|min|${semana}`) * 60) : 0]);
+    }
+    for (const c of CATEGORIAS) {
+      const propios = c.productos.filter((p) => p.fabricante === c.nuestro);
+      // Tantos agotados como vio el promotor en su última visita
+      const ultima = visitas.filter((v) => v[1] === t.id && v[2] === c.id).sort((a, b) => b[0].localeCompare(a[0]))[0];
+      [...propios].sort((a, b) => huella(`ago|${t.id}|${a.id}`) - huella(`ago|${t.id}|${b.id}`)).slice(0, ultima?.[4] ?? 0).forEach((p) => {
+        const dias = 1 + Math.floor(huella(`dias|${t.id}|${p.id}`) * 8);
+        const piezas = Math.max(1, Math.round((ventaSemanal(t, nombreProducto(p)) * dias) / 7));
+        agotados.push([t.id, c.id, nombreProducto(p), dias, piezas, Math.round(piezas * precioFabricante(p) * 100) / 100]);
+      });
+      for (const p of propios) {
+        if (huella(`cad|${t.id}|${p.id}`) >= 0.03) continue;
+        const dias = 12 + Math.floor(huella(`vence|${t.id}|${p.id}`) * 74);
+        const seVenden = Math.round((ventaSemanal(t, nombreProducto(p)) * dias) / 7);
+        const piezas = Math.max(6, Math.round(seVenden * (0.6 + huella(`lote|${t.id}|${p.id}`) * 1.2)));
+        const vence = new Date(CORTE + dias * 86400000).toISOString().slice(0, 10);
+        caducidad.push([t.id, c.id, nombreProducto(p), vence, dias, piezas, Math.max(0, piezas - seVenden)]);
+      }
+    }
+  }
+  return { rutas, agotados, caducidad };
+}

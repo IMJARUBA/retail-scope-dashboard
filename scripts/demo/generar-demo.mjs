@@ -7,7 +7,7 @@
 // Nunca toca retail_scope_rd (los datos originales).
 import pg from "pg";
 import { CATALOGOS, CIUDADES, NOMBRES, APELLIDOS, NOMBRES_PILA } from "./catalogos.mjs";
-import { CATEGORY, facturacion, huella, marcaDe, mercado, plan, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
+import { CATEGORY, facturacion, huella, marcaDe, mercado, plan, productosAnaquel, promotoria, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
 
 const SCHEMAS = { category: "demo_category", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
 const ANIOS = [2022, 2023, 2024, 2025, 2026]; // 2025 y 2026 son simulados
@@ -249,7 +249,7 @@ export function generar(giro) {
   }
   // Rotación semanal por sucursal: lo que alimenta el planograma automático.
   const anaquel = esCategory ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
-  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: mkt, plan: esCategory ? plan(hechos, productos) : null };
+  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: mkt, plan: esCategory ? plan(hechos, productos) : null, promo: esCategory ? promotoria(tiendas, mkt.visitas) : null };
 }
 
 // ---------- carga a Postgres ----------
@@ -325,6 +325,16 @@ async function cargar(schema, d) {
       `);
       await lote("product_brand", ["product_id", "brand"], ["int", "text"], d.productos.map((p) => [p.id, marcaDe(p.nombre)]));
       await lote("sales_plan", ["month", "distributor_id", "brand", "budget_units", "budget_amount", "forecast_units", "forecast_amount"], ["date", "int", "text", "int", "numeric", "int", "numeric"], d.plan);
+    }
+    if (d.promo) {
+      await cli.query(`
+        CREATE TABLE ${schema}.promo_route (visit_date date, store_id int, visitor text, done boolean, minutes int);
+        CREATE TABLE ${schema}.promo_stockout (store_id int, category text, product text, days int, lost_units int, lost_amount numeric(12,2));
+        CREATE TABLE ${schema}.promo_expiry (store_id int, category text, product text, expires date, days_left int, units int, at_risk int);
+      `);
+      await lote("promo_route", ["visit_date", "store_id", "visitor", "done", "minutes"], ["date", "int", "text", "boolean", "int"], d.promo.rutas);
+      await lote("promo_stockout", ["store_id", "category", "product", "days", "lost_units", "lost_amount"], ["int", "text", "text", "int", "int", "numeric"], d.promo.agotados);
+      await lote("promo_expiry", ["store_id", "category", "product", "expires", "days_left", "units", "at_risk"], ["int", "text", "text", "date", "int", "int", "int"], d.promo.caducidad);
     }
     await cli.query(`
       CREATE INDEX ON ${schema}.fact_orders (order_date);
