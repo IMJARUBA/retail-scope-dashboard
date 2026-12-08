@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Award, Target, TrendingUp, Users, Building2, PieChart, Store, Trophy, Gauge, Crosshair } from "lucide-react";
 
 import { useFilters } from "@/context/FiltersContext";
+import { useGiro } from "@/context/GiroContext";
 import { comoLista, useApi } from "@/lib/useApi";
 import { previoPorCrecimiento, previoPorDiferencia, textoAnterior, aNum, dinero, dineroCompleto, mesCorto, numero, porcentaje } from "@/lib/formato";
 import { COLORES, color, colorCumplimiento } from "@/lib/tema";
@@ -12,6 +13,7 @@ import { BarraProgreso, BarrasHorizontales, Dona, DispersionCuadrantes, Medidor,
 
 export default function Vendedores() {
   const { filters } = useFilters();
+  const porCanal = useGiro().giro.id === "category"; // ahí cada "distribuidor" es un canal de venta
   const ranking = useApi("/api/vendedores-ranking", filters);
   const evolucion = useApi("/api/vendedores-evolucion", filters);
   const distribuidores = useApi("/api/fuerza-distributor-leaderboard", filters);
@@ -200,23 +202,25 @@ export default function Vendedores() {
         />
       </Tarjeta>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-6 ${porCanal ? "xl:grid-cols-2" : "xl:grid-cols-3"}`}>
         <Tarjeta
-          titulo="Ventas por distribuidor" acento="naranja" icono={Building2}
+          titulo={porCanal ? "Ventas por canal" : "Ventas por distribuidor"} acento="naranja" icono={Building2}
           subtitulo="Quién mueve más producto"
           alto={340}
           estado={{ cargando: distribuidores.cargando && !distribuidores.datos, error: distribuidores.error, vacio: !barrasDistribuidores.length, reintentar: distribuidores.reintentar }}
         >
           <BarrasHorizontales datos={barrasDistribuidores} anchoEtiquetas={150} />
         </Tarjeta>
-        <Tarjeta
-          titulo="Ventas por tipo de distribuidor" acento="violeta" icono={PieChart}
-          subtitulo="Cadena propia, franquicias, mayoreo y digital"
-          alto={340}
-          estado={{ cargando: tipos.cargando && !tipos.datos, error: tipos.error, vacio: !donaTipos.length, reintentar: tipos.reintentar }}
-        >
-          <Dona datos={donaTipos} />
-        </Tarjeta>
+        {!porCanal && (
+          <Tarjeta
+            titulo="Ventas por tipo de distribuidor" acento="violeta" icono={PieChart}
+            subtitulo="Cadena propia, franquicias, mayoreo y digital"
+            alto={340}
+            estado={{ cargando: tipos.cargando && !tipos.datos, error: tipos.error, vacio: !donaTipos.length, reintentar: tipos.reintentar }}
+          >
+            <Dona datos={donaTipos} />
+          </Tarjeta>
+        )}
         <Tarjeta
           titulo="Mejores tiendas" acento="turquesa" icono={Store}
           subtitulo="Las 10 con más ventas"

@@ -3,8 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, Scale, Sparkles, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
+import { Activity, Boxes, Scale, Sparkles, Target, ListChecks, ClipboardCheck, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
 import { useGiro } from "@/context/GiroContext";
+
+// Solo para el giro de category management; va primero en su menú.
+const CATEGORY = { titulo: "Category management", items: [{ nombre: "Qué atender hoy", ruta: "/inicio", icono: ListChecks }, { nombre: "Venta vs. presupuesto", ruta: "/comercial", icono: Target }, { nombre: "Mercado vs. ventas", ruta: "/mercado", icono: Scale }, { nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }, { nombre: "Promotoría", ruta: "/promotoria", icono: ClipboardCheck }] };
 
 const GRUPOS = [
   {
@@ -16,7 +19,6 @@ const GRUPOS = [
       { nombre: "Ventas por estado", ruta: "/zonas", icono: MapPinned },
     ],
   },
-  { titulo: "Category management", items: [{ nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }, { nombre: "Mercado vs. ventas", ruta: "/mercado", icono: Scale }] },
   { titulo: "Equipo comercial", items: [{ nombre: "Vendedores", ruta: "/fuerza", icono: Trophy }] },
   { titulo: "Análisis", items: [{ nombre: "Analítica avanzada", ruta: "/avanzada", icono: Activity }] },
   { titulo: "Inteligencia artificial", items: [{ nombre: "Cómo funciona la IA", ruta: "/flujo-ia", icono: Sparkles }] },
@@ -85,7 +87,7 @@ export default function Sidebar() {
         </div>
 
         <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-3 py-4">
-          {GRUPOS.map((g) => (
+          {(giro.id === "category" ? [CATEGORY, ...GRUPOS] : GRUPOS).map((g) => (
             <div key={g.titulo} className="space-y-1.5">
               {compacto ? (
                 <div className="mx-auto my-1 h-px w-8 bg-slate-100" />

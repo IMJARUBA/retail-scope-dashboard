@@ -40,7 +40,7 @@ export default function GlobalFilters() {
   }, [giro.id]);
 
   // Las pantallas de category management tienen sus propios controles.
-  if (pathname === "/anaquel" || pathname === "/mercado") return null;
+  if (pathname === "/anaquel" || pathname === "/mercado" || ["/comercial", "/inicio", "/promotoria"].includes(pathname)) return null;
 
   return (
     <div className="sticky top-0 z-40 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-200 bg-white/90 py-3 pl-16 pr-5 backdrop-blur-md md:px-8">
@@ -76,9 +76,9 @@ export default function GlobalFilters() {
         </select>
       </Campo>
 
-      <Campo etiqueta="Distribuidor" icono={Building2}>
+      <Campo etiqueta={giro.id === "category" ? "Canal" : "Distribuidor"} icono={Building2}>
         <select className={`${SELECT} min-w-[190px]`} value={filters.distributor} onChange={(e) => setFilters({ ...filters, distributor: e.target.value })}>
-          <option value="ALL">Todos los distribuidores</option>
+          <option value="ALL">{giro.id === "category" ? "Todos los canales" : "Todos los distribuidores"}</option>
           {opciones.distribuidores.map((d) => (
             <option key={d} value={d}>
               {d}

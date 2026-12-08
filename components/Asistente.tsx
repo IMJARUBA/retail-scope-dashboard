@@ -13,6 +13,13 @@ const SUGERENCIAS = [
   "¿Qué vendedores no han llegado a su meta?",
 ];
 
+const SUGERENCIAS_CATEGORY = [
+  "¿Cómo vamos contra el presupuesto en noviembre?",
+  "¿Dónde estamos perdiendo mercado?",
+  "¿Qué sucursales debo visitar primero?",
+  "¿Qué productos están por caducar?",
+];
+
 export default function Asistente() {
   const { giro } = useGiro();
   const [abierto, setAbierto] = useState(false);
@@ -74,9 +81,9 @@ export default function Asistente() {
           <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 p-4">
             {!mensajes.length && (
               <div>
-                <p className="text-[13px] text-slate-600">Hola 👋 Pregúntame lo que quieras sobre las ventas de este negocio y te respondo con los datos reales del tablero.</p>
+                <p className="text-[13px] text-slate-600">Hola 👋 Pregúntame lo que quieras sobre este negocio y te respondo con los datos del tablero.</p>
                 <div className="mt-3 flex flex-col gap-2">
-                  {SUGERENCIAS.map((s) => (
+                  {(giro.id === "category" ? SUGERENCIAS_CATEGORY : SUGERENCIAS).map((s) => (
                     <button key={s} onClick={() => enviar(s)} className="rounded-xl border border-indigo-100 bg-white px-3 py-2 text-left text-[12.5px] text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50">
                       {s}
                     </button>

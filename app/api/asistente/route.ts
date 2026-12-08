@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { consultar } from "@/lib/db";
 import { COOKIE_GIRO, giroPorId } from "@/lib/giros";
+import { CATEGORIAS } from "@/lib/anaquel";
 
 // Asistente de IA de la demostración.
 // La IA nunca escribe SQL: solo puede pedir "herramientas" ya definidas aquí (consultas fijas y con parámetros),
@@ -39,6 +40,14 @@ const HERRAMIENTAS = [
   { nombre: "ventas_por_mes", descripcion: "Ventas mes a mes de un año.", parametros: { anio: { ...ANIO, description: "Año (obligatorio)." } }, requeridos: ["anio"], etiqueta: "Ventas por mes" },
   { nombre: "ventas_por_canal", descripcion: "Ventas por canal: Retail (tiendas), Online y B2B (mayoreo).", parametros: { anio: ANIO }, etiqueta: "Ventas por canal" },
   { nombre: "vendedores", descripcion: "Ranking de vendedores con ventas, meta y cumplimiento de un año.", parametros: { anio: { ...ANIO, description: "Año (obligatorio)." }, limite: LIMITE }, requeridos: ["anio"], etiqueta: "Ranking de vendedores" },
+];
+
+// Preguntas propias del giro de category management (fabricante).
+const HERRAMIENTAS_CATEGORY: { nombre: string; descripcion: string; parametros: object; requeridos?: string[]; etiqueta: string }[] = [
+  { nombre: "venta_vs_presupuesto", descripcion: "Venta de un mes de 2026 contra presupuesto, forecast y año anterior, por canal y por marca, en piezas.", parametros: { mes: { type: "integer", minimum: 1, maximum: 11, description: "Mes de 2026 (por defecto 11, noviembre)." } }, etiqueta: "Venta vs. presupuesto" },
+  { nombre: "participacion_mercado", descripcion: "Participación de mercado de nuestras marcas (tipo Nielsen) por categoría, zona y segmento: últimos 3 meses contra los 3 anteriores, de la mayor caída a la mayor subida. Sirve para saber dónde se pierde mercado.", parametros: {}, etiqueta: "Participación de mercado" },
+  { nombre: "sucursales_a_visitar", descripcion: "Sucursales con más venta perdida por agotados, con su cumplimiento de acomodo y visitas no realizadas en noviembre.", parametros: { limite: LIMITE }, etiqueta: "Promotoría" },
+  { nombre: "productos_por_caducar", descripcion: "Lotes que no alcanzan a venderse antes de caducar, del más próximo al más lejano.", parametros: { limite: LIMITE }, etiqueta: "Caducidad" },
 ];
 
 const ES = "retail_scope_rd";
@@ -117,6 +126,61 @@ async function ejecutar(nombre: string, args: any) {
       );
       return r.rows.map((x) => ({ vendedor: x.vendedor, zona: x.zona, ventas: +x.ventas, meta: +x.meta, cumplimiento_pct: x.meta ? +((100 * x.ventas) / x.meta).toFixed(1) : null }));
     }
+    case "venta_vs_presupuesto": {
+      const mes = Number.isInteger(args?.mes) ? Math.min(11, Math.max(1, args.mes)) : 11;
+      const r = await consultar(
+        `WITH plan AS (
+           SELECT distributor_id, brand, SUM(budget_units) AS ppto, SUM(forecast_units) AS fcst FROM ${ES}.sales_plan WHERE EXTRACT(MONTH FROM month) = $1::int GROUP BY 1, 2),
+         ventas AS (
+           SELECT f.distributor_id, b.brand,
+                  SUM(f.units_sold) FILTER (WHERE EXTRACT(YEAR FROM f.order_date) = 2026) AS actual,
+                  SUM(f.units_sold) FILTER (WHERE EXTRACT(YEAR FROM f.order_date) = 2025) AS anterior
+           FROM ${ES}.fact_orders f JOIN ${ES}.product_brand b ON b.product_id = f.product_id
+           WHERE EXTRACT(MONTH FROM f.order_date) = $1::int AND f.order_date >= DATE '2025-01-01' GROUP BY 1, 2)
+         SELECT d.distributor_name AS canal, p.brand AS marca, SUM(v.actual) AS actual, SUM(p.ppto) AS ppto, SUM(p.fcst) AS fcst, SUM(v.anterior) AS anterior
+         FROM plan p JOIN ventas v ON v.distributor_id = p.distributor_id AND v.brand = p.brand
+         JOIN ${ES}.dim_distributor d ON d.distributor_id = p.distributor_id
+         GROUP BY GROUPING SETS ((d.distributor_name), (p.brand), ())`,
+        [mes],
+      );
+      return r.rows.map((x) => ({
+        grupo: x.canal ? `canal ${x.canal}` : x.marca ? `marca ${x.marca}` : "total",
+        piezas: +x.actual,
+        pct_vs_presupuesto: dosDec((100 * x.actual) / x.ppto),
+        pct_vs_forecast: dosDec((100 * x.actual) / x.fcst),
+        pct_vs_anio_anterior: dosDec((100 * x.actual) / x.anterior),
+      }));
+    }
+    case "participacion_mercado": {
+      const r = await consultar(`
+        SELECT category AS categoria, zone AS zona, segment AS segmento,
+               100.0 * SUM(units) FILTER (WHERE manufacturer IN ('aurora', 'cosecha') AND month >= DATE '2026-09-01') / NULLIF(SUM(units) FILTER (WHERE month >= DATE '2026-09-01'), 0) AS ahora,
+               100.0 * SUM(units) FILTER (WHERE manufacturer IN ('aurora', 'cosecha') AND month < DATE '2026-09-01') / NULLIF(SUM(units) FILTER (WHERE month < DATE '2026-09-01'), 0) AS antes
+        FROM ${ES}.market_sales WHERE month >= DATE '2026-06-01' GROUP BY 1, 2, 3`);
+      return r.rows
+        .filter((x) => x.ahora)
+        .map((x) => ({ categoria: CATEGORIAS.find((c) => c.id === x.categoria)?.nombre, zona: x.zona, segmento: CATEGORIAS.flatMap((c) => c.grupos).find((g) => g.id === x.segmento)?.nombre, participacion_pct: dosDec(+x.ahora), cambio_puntos: dosDec(x.ahora - x.antes) }))
+        .sort((x, y) => x.cambio_puntos - y.cambio_puntos)
+        .slice(0, 15);
+    }
+    case "sucursales_a_visitar": {
+      const r = await consultar(`
+        SELECT s.store_name AS sucursal, c.zone AS zona,
+               (SELECT COUNT(*) FROM ${ES}.promo_stockout a WHERE a.store_id = s.store_id) AS agotados,
+               (SELECT COALESCE(SUM(lost_amount), 0) FROM ${ES}.promo_stockout a WHERE a.store_id = s.store_id) AS venta_perdida,
+               (SELECT ROUND(AVG(compliance)) FROM ${ES}.crm_visits v WHERE v.store_id = s.store_id) AS acomodo_pct,
+               (SELECT COUNT(*) FROM ${ES}.promo_route p WHERE p.store_id = s.store_id AND NOT p.done) AS visitas_no_hechas
+        FROM ${ES}.dim_store s JOIN ${ES}.dim_city c ON c.city_id = s.city_id
+        ORDER BY venta_perdida DESC LIMIT ${lim(args?.limite)}`);
+      return r.rows;
+    }
+    case "productos_por_caducar": {
+      const r = await consultar(`
+        SELECT s.store_name AS sucursal, e.product AS producto, e.days_left AS dias_para_caducar, e.units AS piezas_en_tienda, e.at_risk AS piezas_que_sobrarian
+        FROM ${ES}.promo_expiry e JOIN ${ES}.dim_store s ON s.store_id = e.store_id
+        WHERE e.at_risk > 0 ORDER BY e.days_left LIMIT ${lim(args?.limite)}`);
+      return r.rows;
+    }
     default:
       return { error: "Herramienta desconocida." };
   }
@@ -151,12 +215,13 @@ Reglas:
 - Los datos son ficticios (demostración) y cubren de 2022 a 2026; 2025 y 2026 son simulados. No lo repitas en cada respuesta.
 - Los importes van en pesos mexicanos con formato $1,234,567.89 (o "$3.2 millones" para cifras muy grandes).
 - Si comparas, da el número y el porcentaje de cambio que vienen en los datos (cambio_pct, diferencia); no calcules porcentajes por tu cuenta si ya vienen. Termina con una conclusión o recomendación corta cuando aporte.
-- Si la pregunta no tiene relación con las ventas del negocio, indica amablemente que solo puedes ayudar con eso.
+- Si la pregunta no tiene relación con ${giro.id === "category" ? "las ventas, el mercado o las tiendas" : "las ventas"} del negocio, indica amablemente que solo puedes ayudar con eso.
 - Si no mencionan el año, asume 2026 (el más reciente).
 - No uses markdown ni asteriscos; para listas usa guiones simples.`;
 
   const mensajes: any[] = [{ role: "system", content: sistema }, ...historial, { role: "user", content: pregunta }];
-  const herramientas = HERRAMIENTAS.map((h) => ({
+  const disponibles: typeof HERRAMIENTAS_CATEGORY = giro.id === "category" ? [...HERRAMIENTAS, ...HERRAMIENTAS_CATEGORY] : HERRAMIENTAS;
+  const herramientas = disponibles.map((h) => ({
     type: "function",
     function: { name: h.nombre, description: h.descripcion, parameters: { type: "object", properties: h.parametros, required: h.requeridos ?? [] } },
   }));
@@ -177,13 +242,13 @@ Reglas:
       const msg = (await r.json()).choices?.[0]?.message;
       if (!msg) return NextResponse.json({ error: "El asistente no pudo responder." }, { status: 502 });
       mensajes.push(msg);
-      if (!msg.tool_calls?.length) return NextResponse.json({ respuesta: msg.content ?? "", consultas: usadas });
+      if (!msg.tool_calls?.length) return NextResponse.json({ respuesta: String(msg.content ?? "").replaceAll("**", ""), consultas: usadas });
       for (const llamada of msg.tool_calls) {
         let args: any = {};
         try {
           args = JSON.parse(llamada.function.arguments || "{}");
         } catch {}
-        const def = HERRAMIENTAS.find((h) => h.nombre === llamada.function.name);
+        const def = disponibles.find((h) => h.nombre === llamada.function.name);
         let resultado: unknown;
         try {
           resultado = def ? await ejecutar(def.nombre, args) : { error: "Herramienta desconocida." };
