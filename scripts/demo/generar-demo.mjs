@@ -7,8 +7,9 @@
 // Nunca toca retail_scope_rd (los datos originales).
 import pg from "pg";
 import { CATALOGOS, CIUDADES, NOMBRES, APELLIDOS, NOMBRES_PILA } from "./catalogos.mjs";
+import { CONSUMO, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
 
-const SCHEMAS = { retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
+const SCHEMAS = { consumo: "demo_consumo", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
 const ANIOS = [2022, 2023, 2024, 2025, 2026]; // 2025 y 2026 son simulados
 const CRECIMIENTO = { 2022: 1, 2023: 1.09, 2024: 1.18, 2025: 1.27, 2026: 1.36 };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -47,7 +48,7 @@ function elegirPonderado(az, pesos, total) {
 
 // ---------- generación ----------
 export function generar(giro) {
-  const cat = CATALOGOS[giro];
+  const cat = giro === "consumo" ? CONSUMO : CATALOGOS[giro];
   if (!cat) throw new Error(`Giro desconocido: ${giro}`);
   const az = crearAzar([...giro].reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
 
@@ -63,6 +64,8 @@ export function generar(giro) {
         ciudadId: c.id,
         gerente: NOMBRES[tiendas.length % NOMBRES.length],
         peso: c.peso / n,
+        zona: c.zona,
+        tipo: tipoDeTienda(c.peso, i),
       });
     }
   }
@@ -88,6 +91,13 @@ export function generar(giro) {
   const mezcla = [...productos].sort(() => az() - 0.5); // el orden define cuáles se venden más
   const pesosProd = mezcla.map((_, i) => 1 / Math.pow(i + 1, 0.8));
   const totalProd = pesosProd.reduce((a, b) => a + b, 0);
+  // Si el giro define qué se vende en cada sucursal, los pedidos respetan esa mezcla.
+  const porTienda = cat.peso
+    ? new Map(tiendas.map((t) => {
+        const pesos = productos.map((p) => cat.peso(t, p.nombre));
+        return [t.id, { pesos, total: pesos.reduce((a, b) => a + b, 0) }];
+      }))
+    : null;
 
   const DIAS = 1826; // 2022-01-01 a 2026-12-31
   const clientes = [];
@@ -165,7 +175,8 @@ export function generar(giro) {
           const vendedor = equipo[elegirPonderado(az, pesosV, pesosV.reduce((a, b) => a + b, 0))];
           const lineas = 1 + Math.floor(az() * az() * 4);
           for (let l = 0; l < lineas; l++) {
-            const prod = mezcla[elegirPonderado(az, pesosProd, totalProd)];
+            const propia = porTienda?.get(t.id);
+            const prod = propia ? productos[elegirPonderado(az, propia.pesos, propia.total)] : mezcla[elegirPonderado(az, pesosProd, totalProd)];
             const base = prod.precio < 100 ? 6 : prod.precio < 500 ? 3 : 1.6;
             const unidades = 1 + Math.floor(az() * az() * base * cat.ticket * 2);
             const descuento = [0, 0, 0.05, 0.1, 0.15][Math.floor(az() * 5)];
@@ -205,7 +216,9 @@ export function generar(giro) {
       }
     }
   }
-  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos };
+  // Rotación semanal por sucursal: lo que alimenta el planograma automático.
+  const anaquel = cat.peso ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
+  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel };
 }
 
 // ---------- carga a Postgres ----------
@@ -258,6 +271,14 @@ async function cargar(schema, d) {
       ["bigint", "date", "int", "int", "int", "int", "int", "int", "int", "numeric", "numeric", "numeric"],
       d.hechos.map((h) => [h.orden, h.fecha, h.tiendaId, h.clienteId, h.vendedorId, h.distribuidorId, h.canalId, h.productoId, h.unidades, h.neto, h.margen, h.margenPct]),
     );
+    if (d.anaquel) {
+      await cli.query(`
+        CREATE TABLE ${schema}.shelf_store (store_id int PRIMARY KEY, store_type text);
+        CREATE TABLE ${schema}.shelf_sales (store_id int, product_code text, units_week numeric(10,1), PRIMARY KEY (store_id, product_code));
+      `);
+      await lote("shelf_store", ["store_id", "store_type"], ["int", "text"], d.tiendas.map((t) => [t.id, t.tipo]));
+      await lote("shelf_sales", ["store_id", "product_code", "units_week"], ["int", "text", "numeric"], d.anaquel);
+    }
     await cli.query(`
       CREATE INDEX ON ${schema}.fact_orders (order_date);
       CREATE INDEX ON ${schema}.fact_orders (store_id);
