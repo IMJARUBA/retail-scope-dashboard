@@ -140,7 +140,7 @@ export function SerieTiempo({
               />
             );
           if (s.tipo === "linea")
-            return <Line key={s.clave} yAxisId={yAxisId} dataKey={s.clave} name={s.nombre} stroke={s.color} strokeWidth={2.5} dot={{ r: 3, fill: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} type="monotone" />;
+            return <Line key={s.clave} yAxisId={yAxisId} dataKey={s.clave} name={s.nombre} stroke={s.color} strokeWidth={2.5} dot={{ r: 3, fill: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} type="monotone" isAnimationActive={false} />;
           return (
             <Area
               key={s.clave}
