@@ -6,8 +6,8 @@ import { consultar } from "@/lib/db";
 export async function GET() {
   try {
     const [ventas, envios, visitas] = await Promise.all([
-      consultar(`SELECT to_char(month, 'YYYY-MM') AS mes, category AS categoria, zone AS zona, segment AS segmento, manufacturer AS fabricante, amount::float AS monto FROM demo_consumo.market_sales`),
-      consultar(`SELECT to_char(month, 'YYYY-MM') AS mes, category AS categoria, zone AS zona, segment AS segmento, amount::float AS monto FROM demo_consumo.erp_shipments`),
+      consultar(`SELECT to_char(month, 'YYYY-MM') AS mes, category AS categoria, zone AS zona, segment AS segmento, manufacturer AS fabricante, units AS piezas, amount::float AS monto FROM demo_consumo.market_sales`),
+      consultar(`SELECT to_char(month, 'YYYY-MM') AS mes, category AS categoria, zone AS zona, segment AS segmento, units AS piezas, invoice_amount::float AS factura FROM demo_consumo.erp_shipments`),
       consultar(`
         SELECT to_char(v.visit_date, 'YYYY-MM-DD') AS fecha, v.store_id AS sucursal, s.store_name AS nombre, c.zone AS zona,
                v.category AS categoria, v.compliance AS cumplimiento, v.stockouts AS agotados, v.visitor AS promotor

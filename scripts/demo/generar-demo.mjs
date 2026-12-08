@@ -280,11 +280,11 @@ async function cargar(schema, d) {
       await lote("shelf_sales", ["store_id", "product_code", "units_week"], ["int", "text", "numeric"], d.anaquel);
       await cli.query(`
         CREATE TABLE ${schema}.market_sales (month date, category text, zone text, segment text, manufacturer text, units int, amount numeric(14,2));
-        CREATE TABLE ${schema}.erp_shipments (month date, category text, zone text, segment text, amount numeric(14,2));
+        CREATE TABLE ${schema}.erp_shipments (month date, category text, zone text, segment text, amount numeric(14,2), units int, invoice_amount numeric(14,2));
         CREATE TABLE ${schema}.crm_visits (visit_date date, store_id int, category text, compliance int, stockouts int, visitor text);
       `);
       await lote("market_sales", ["month", "category", "zone", "segment", "manufacturer", "units", "amount"], ["date", "text", "text", "text", "text", "int", "numeric"], d.mercado.ventas);
-      await lote("erp_shipments", ["month", "category", "zone", "segment", "amount"], ["date", "text", "text", "text", "numeric"], d.mercado.envios);
+      await lote("erp_shipments", ["month", "category", "zone", "segment", "amount", "units", "invoice_amount"], ["date", "text", "text", "text", "numeric", "int", "numeric"], d.mercado.envios);
       await lote("crm_visits", ["visit_date", "store_id", "category", "compliance", "stockouts", "visitor"], ["date", "int", "text", "int", "int", "text"], d.mercado.visitas);
     }
     await cli.query(`
