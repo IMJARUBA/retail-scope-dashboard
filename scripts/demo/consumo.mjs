@@ -109,7 +109,10 @@ export function mercado(tiendas) {
             ventas.push([`${mes}-01`, c.id, zona, g.id, fabricante, Math.round(piezas * factor), monto]);
             if (propio) {
               const razon = i >= 8 ? desajuste : 0.97 + huella(`sap|${clave}|${mes}`) * 0.06;
-              envios.push([`${mes}-01`, c.id, zona, g.id, Math.round(monto * razon)]);
+              // Se factura en piezas y a precio de fabricante (la tienda se queda un margen de ~30 %).
+              // El primer importe (a precio al público) se conserva para la pantalla ya publicada.
+              const facturadas = Math.round(piezas * factor * razon);
+              envios.push([`${mes}-01`, c.id, zona, g.id, Math.round(monto * razon), facturadas, Math.round(monto * razon * 0.7)]);
             }
           });
         }
