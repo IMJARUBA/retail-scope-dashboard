@@ -27,7 +27,7 @@ const ZONAS = {
 };
 
 /** Número repetible entre 0 y 1 a partir de un texto. */
-function huella(texto) {
+export function huella(texto) {
   let h = 2166136261;
   for (const c of texto) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   h ^= h >>> 13;
@@ -51,17 +51,17 @@ const estacion = (m) => [0.9, 0.9, 0.98, 1.06, 1.14, 1.1, 1.02, 1.0, 1.04, 0.98,
 
 export const CATEGORY = {
   tiendaPrefijo: "Súper",
+  // Canales de venta del fabricante (se guardan en la tabla de distribuidores)
   distribuidores: [
-    ["Autoservicios Nacionales", "Autoservicio", 3],
-    ["Clubes de Precio", "Autoservicio", 3.5],
-    ["Mayoreo del Centro", "Mayoreo", 3.5],
-    ["Distribuidora de Abarrotes", "Distribuidor", 4.5],
-    ["Cadena de Conveniencia", "Conveniencia", 4],
-    ["Súper en Línea", "Digital", 2],
+    ["Autoservicio", "Autoservicio", 3],
+    ["Clubes de precio", "Club", 3.5],
+    ["Mayoreo", "Mayoreo", 3.5],
+    ["Distribuidores", "Distribuidor", 4.5],
+    ["Conveniencia", "Conveniencia", 4],
+    ["Comercio electrónico", "Digital", 2],
   ],
-  // Qué cliente atiende cada tipo de sucursal (posición en la lista de arriba)
+  // Qué canal atiende a cada tipo de sucursal (posición en la lista de arriba)
   clientePorTipo: { hiper: [0, 1], super: [0], conveniencia: [4], barrio: [3, 2] },
-  tipos: { hiper: "Hipermercado", super: "Supermercado", conveniencia: "Conveniencia", barrio: "Tienda de barrio" },
   // Solo nuestras marcas: la competencia aparece en Mercado y en el planograma.
   categorias: CATEGORIAS.flatMap((c) =>
     c.grupos.flatMap((g) => {
@@ -69,7 +69,7 @@ export const CATEGORY = {
       return productos.length ? [[g.nombre, productos[0].margen, productos.map((p) => [nombreProducto(p), precioFabricante(p)])]] : [];
     }),
   ),
-  segmentos: ["Hipermercado", "Supermercado", "Conveniencia", "Tienda de barrio"],
+  segmentos: ["Autoservicio", "Mayoreo", "Conveniencia", "Distribuidores"],
   ticket: 1,
 };
 
@@ -78,7 +78,7 @@ export const CATEGORY = {
  * facturadas que muestra "Mercado vs. ventas"; el resto es historia (y dic 2026 estimado).
  */
 // Algunas sucursales se empezaron a surtir después de 2022 (son los "clientes nuevos").
-const ALTAS = ["2023-03", "2023-09", "2024-02", "2024-08", "2025-03", "2025-09", "2026-03", "2026-05", "2026-07"];
+const ALTAS = ["2023-06", "2024-04", "2025-03", "2026-03", "2026-07"];
 
 export function facturacion(tiendas, envios) {
   const alta = new Map(tiendas.filter((t) => t.tipo === "conveniencia").slice(0, ALTAS.length).map((t, i) => [t.id, ALTAS[i]]));
@@ -124,6 +124,33 @@ export function facturacion(tiendas, envios) {
     }
   }
   return lineas;
+}
+
+// ---------- Presupuesto y forecast ----------
+const marcaPorNombre = new Map(fichas.map(({ p }) => [nombreProducto(p), p.marca]));
+export const marcaDe = (nombre) => marcaPorNombre.get(nombre);
+
+/** Plan de 2026 por mes, canal y marca: presupuesto (fijado con el año anterior) y forecast (más cercano a lo real). */
+export function plan(hechos, productos) {
+  const marcas = new Map(productos.map((p) => [p.id, marcaDe(p.nombre)]));
+  const suma = new Map(); // "mes|canal|marca" -> { aa, real } en piezas y pesos
+  for (const h of hechos) {
+    const anio = h.fecha.slice(0, 4);
+    if (anio !== "2025" && anio !== "2026") continue;
+    const clave = `${h.fecha.slice(5, 7)}|${h.distribuidorId}|${marcas.get(h.productoId)}`;
+    const x = suma.get(clave) ?? { aa: [0, 0], real: [0, 0] };
+    const destino = anio === "2025" ? x.aa : x.real;
+    destino[0] += h.unidades;
+    destino[1] += h.neto;
+    suma.set(clave, x);
+  }
+  return [...suma].map(([clave, { aa, real }]) => {
+    const [mes, canal, marca] = clave.split("|");
+    const meta = 1.08 * (0.94 + huella(`ppto|${canal}|${marca}`) * 0.1) * (0.97 + huella(`ppto|${clave}`) * 0.06);
+    const estimado = 0.93 + huella(`fcst|${canal}|${marca}`) * 0.12 + huella(`fcst|${clave}`) * 0.04;
+    const base = [Math.max(aa[0], real[0] * 0.9), Math.max(aa[1], real[1] * 0.9)];
+    return [`2026-${mes}-01`, Number(canal), marca, Math.round(base[0] * meta), Math.round(base[1] * meta), Math.round(real[0] * estimado), Math.round(real[1] * estimado)];
+  });
 }
 
 // ---------- Mercado (tipo Nielsen), facturación (tipo SAP) y visitas (tipo Salesforce) ----------

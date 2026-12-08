@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, Scale, Sparkles, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
+import { Activity, Boxes, Scale, Sparkles, Target, ChevronsLeft, ChevronsRight, LayoutDashboard, MapPinned, Menu, Package, Trophy, Users, X } from "lucide-react";
 import { useGiro } from "@/context/GiroContext";
 
 // Solo para el giro de category management; va primero en su menú.
-const CATEGORY = { titulo: "Category management", items: [{ nombre: "Mercado vs. ventas", ruta: "/mercado", icono: Scale }, { nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }] };
+const CATEGORY = { titulo: "Category management", items: [{ nombre: "Venta vs. presupuesto", ruta: "/comercial", icono: Target }, { nombre: "Mercado vs. ventas", ruta: "/mercado", icono: Scale }, { nombre: "Planogramas", ruta: "/anaquel", icono: Boxes }] };
 
 const GRUPOS = [
   {

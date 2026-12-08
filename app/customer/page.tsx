@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Repeat, ShoppingBag, UserPlus, Users, LineChart, Map as IconoMapa, PieChart, Table2 } from "lucide-react";
 
 import { useFilters } from "@/context/FiltersContext";
+import { useGiro } from "@/context/GiroContext";
 import { comoLista, useApi } from "@/lib/useApi";
 import { previoPorCrecimiento, previoPorDiferencia, textoAnterior, aNum, dinero, dineroCompleto, mesCorto, numero, porcentaje } from "@/lib/formato";
 import { COLORES, color } from "@/lib/tema";
@@ -15,6 +16,7 @@ const MapaVentas = dynamic(() => import("@/components/MapaVentas"), { ssr: false
 
 export default function VentasPorCliente() {
   const { filters } = useFilters();
+  const grupo = useGiro().giro.id === "category" ? "canal" : "segmento";
   const kpis = useApi<any>("/api/customer-kpis", filters);
   const evolucion = useApi("/api/customer-evolution", filters);
   const segmentos = useApi("/api/customer-segment", filters);
@@ -71,7 +73,7 @@ export default function VentasPorCliente() {
           <MapaVentas ruta="/api/customer-map" campo="total_customers" formato={numero} etiqueta="Clientes" />
         </Tarjeta>
         <Tarjeta
-          titulo="Clientes por segmento" acento="violeta" icono={PieChart}
+          titulo={`Clientes por ${grupo}`} acento="violeta" icono={PieChart}
           subtitulo="Cómo se reparte la base de clientes"
           alto={400}
           className="xl:col-span-2"
@@ -98,7 +100,7 @@ export default function VentasPorCliente() {
       </Tarjeta>
 
       <Tarjeta
-        titulo="Qué aporta cada segmento" acento="cielo" icono={Table2}
+        titulo={`Qué aporta cada ${grupo}`} acento="cielo" icono={Table2}
         estado={{ cargando: rendimiento.cargando && !rendimiento.datos, error: rendimiento.error, vacio: !filasSegmentos.length, reintentar: rendimiento.reintentar }}
       >
         <Tabla
@@ -106,7 +108,7 @@ export default function VentasPorCliente() {
           filas={filasSegmentos}
           ordenInicial={{ clave: "ventas", desc: true }}
           columnas={[
-            { clave: "nombre", titulo: "Segmento", valor: (s) => s.nombre, celda: (s) => <Etiqueta texto={s.nombre} color={s.color} /> },
+            { clave: "nombre", titulo: grupo === "canal" ? "Canal" : "Segmento", valor: (s) => s.nombre, celda: (s) => <Etiqueta texto={s.nombre} color={s.color} /> },
             { clave: "ventas", titulo: "Ventas", alinear: "der", valor: (s) => s.ventas, celda: (s) => dinero(s.ventas) },
             { clave: "ticket", titulo: "Ticket promedio", alinear: "der", valor: (s) => s.ticket, celda: (s) => dineroCompleto(s.ticket) },
             { clave: "frecuencia", titulo: "Compras por cliente", alinear: "der", valor: (s) => s.frecuencia, celda: (s) => s.frecuencia.toFixed(1) },

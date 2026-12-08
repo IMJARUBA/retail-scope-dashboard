@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { BarChart3, DollarSign, Layers, LineChart, Map as IconoMapa, Percent, PieChart, Receipt, ShoppingCart, Smartphone, Trophy } from "lucide-react";
 
 import { useFilters } from "@/context/FiltersContext";
+import { useGiro } from "@/context/GiroContext";
 import { comoLista, useApi } from "@/lib/useApi";
 import { previoPorCrecimiento, previoPorDiferencia, textoAnterior, aNum, dinero, dineroCompleto, mesCorto, numero, porcentaje } from "@/lib/formato";
 import { COLORES, color } from "@/lib/tema";
@@ -16,6 +17,7 @@ const MapaVentas = dynamic(() => import("@/components/MapaVentas"), { ssr: false
 
 export default function ResumenEjecutivo() {
   const { filters } = useFilters();
+  const esCategory = useGiro().giro.id === "category";
   const kpis = useApi<any>("/api/kpis", filters);
   const mensual = useApi("/api/monthly-evolution", filters);
   const porCategoria = useApi("/api/ventas-mensual-categoria", filters);
@@ -125,7 +127,7 @@ export default function ResumenEjecutivo() {
         </Tarjeta>
 
         <Tarjeta
-          titulo="Ventas por canal"
+          titulo={esCategory ? "Ventas por grupo de canales" : "Ventas por canal"}
           subtitulo="Tiendas, mayoreo y venta en línea durante el año"
           icono={Layers}
           acento="cielo"

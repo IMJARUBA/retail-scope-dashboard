@@ -7,7 +7,7 @@
 // Nunca toca retail_scope_rd (los datos originales).
 import pg from "pg";
 import { CATALOGOS, CIUDADES, NOMBRES, APELLIDOS, NOMBRES_PILA } from "./catalogos.mjs";
-import { CATEGORY, facturacion, mercado, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
+import { CATEGORY, facturacion, huella, marcaDe, mercado, plan, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
 
 const SCHEMAS = { category: "demo_category", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
 const ANIOS = [2022, 2023, 2024, 2025, 2026]; // 2025 y 2026 son simulados
@@ -145,16 +145,21 @@ export function generar(giro) {
   if (esCategory) {
     // Fabricante: sus clientes son las sucursales y sus ventas son lo facturado en SAP.
     clientes.length = 0;
-    for (const t of tiendas) clientes.push({ id: t.id, nombre: t.nombre, segmento: cat.tipos[t.tipo] });
+    for (const t of tiendas) {
+      const opciones = cat.clientePorTipo[t.tipo];
+      clientes.push({ id: t.id, nombre: t.nombre, segmento: distribuidores[opciones[t.id % opciones.length]].nombre });
+    }
     const idProducto = new Map(productos.map((p) => [p.nombre, p.id]));
     const pedidos = new Map(); // una entrega = una sucursal en un día
     for (const linea of facturacion(tiendas, mkt.envios)) {
-      const clave = `${linea.fecha}|${linea.tiendaId}`;
+      // ~5 % de las líneas salen por comercio electrónico (último canal de la lista)
+      const web = huella(`web|${linea.fecha}|${linea.tiendaId}|${linea.nombre}`) < 0.05;
+      const clave = `${linea.fecha}|${linea.tiendaId}|${web}`;
       let pedido = pedidos.get(clave);
       if (!pedido) {
         const t = tiendas[linea.tiendaId - 1];
         const opciones = cat.clientePorTipo[t.tipo];
-        const dist = distribuidores[az() < 0.05 ? distribuidores.length - 1 : opciones[t.id % opciones.length]];
+        const dist = distribuidores[web ? distribuidores.length - 1 : opciones[t.id % opciones.length]];
         const equipo = vendedoresPorRegion.get(t.zona);
         const pesosV = equipo.map((v) => v.habilidad * Math.max(0.2, 1 + v.tendencia * (Number(linea.fecha.slice(0, 4)) - 2022)));
         pedido = {
@@ -244,7 +249,7 @@ export function generar(giro) {
   }
   // Rotación semanal por sucursal: lo que alimenta el planograma automático.
   const anaquel = esCategory ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
-  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: mkt };
+  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: mkt, plan: esCategory ? plan(hechos, productos) : null };
 }
 
 // ---------- carga a Postgres ----------
@@ -312,6 +317,14 @@ async function cargar(schema, d) {
       await lote("market_sales", ["month", "category", "zone", "segment", "manufacturer", "units", "amount"], ["date", "text", "text", "text", "text", "int", "numeric"], d.mercado.ventas);
       await lote("erp_shipments", ["month", "category", "zone", "segment", "amount", "units", "invoice_amount"], ["date", "text", "text", "text", "numeric", "int", "numeric"], d.mercado.envios);
       await lote("crm_visits", ["visit_date", "store_id", "category", "compliance", "stockouts", "visitor"], ["date", "int", "text", "int", "int", "text"], d.mercado.visitas);
+    }
+    if (d.plan) {
+      await cli.query(`
+        CREATE TABLE ${schema}.product_brand (product_id int PRIMARY KEY, brand text);
+        CREATE TABLE ${schema}.sales_plan (month date, distributor_id int, brand text, budget_units int, budget_amount numeric(14,2), forecast_units int, forecast_amount numeric(14,2));
+      `);
+      await lote("product_brand", ["product_id", "brand"], ["int", "text"], d.productos.map((p) => [p.id, marcaDe(p.nombre)]));
+      await lote("sales_plan", ["month", "distributor_id", "brand", "budget_units", "budget_amount", "forecast_units", "forecast_amount"], ["date", "int", "text", "int", "numeric", "int", "numeric"], d.plan);
     }
     await cli.query(`
       CREATE INDEX ON ${schema}.fact_orders (order_date);
