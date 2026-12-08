@@ -254,7 +254,7 @@ const ENLATADOS: Categoria = {
   ],
 };
 
-export const CATEGORIAS: Categoria[] = [REFRESCOS, ENLATADOS];
+export const CATEGORIAS: Categoria[] = [ENLATADOS, REFRESCOS];
 
 /** Convierte las ventas de una sucursal en lo que usa el cálculo del planograma. */
 export function tiendaDeSucursal(c: Categoria, s: Sucursal): Tienda {

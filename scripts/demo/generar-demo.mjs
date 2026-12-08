@@ -7,9 +7,9 @@
 // Nunca toca retail_scope_rd (los datos originales).
 import pg from "pg";
 import { CATALOGOS, CIUDADES, NOMBRES, APELLIDOS, NOMBRES_PILA } from "./catalogos.mjs";
-import { CONSUMO, mercado, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
+import { CATEGORY, facturacion, mercado, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
 
-const SCHEMAS = { consumo: "demo_consumo", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
+const SCHEMAS = { category: "demo_category", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
 const ANIOS = [2022, 2023, 2024, 2025, 2026]; // 2025 y 2026 son simulados
 const CRECIMIENTO = { 2022: 1, 2023: 1.09, 2024: 1.18, 2025: 1.27, 2026: 1.36 };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -48,7 +48,8 @@ function elegirPonderado(az, pesos, total) {
 
 // ---------- generación ----------
 export function generar(giro) {
-  const cat = giro === "consumo" ? CONSUMO : CATALOGOS[giro];
+  const esCategory = giro === "category";
+  const cat = esCategory ? CATEGORY : CATALOGOS[giro];
   if (!cat) throw new Error(`Giro desconocido: ${giro}`);
   const az = crearAzar([...giro].reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
 
@@ -91,14 +92,6 @@ export function generar(giro) {
   const mezcla = [...productos].sort(() => az() - 0.5); // el orden define cuáles se venden más
   const pesosProd = mezcla.map((_, i) => 1 / Math.pow(i + 1, 0.8));
   const totalProd = pesosProd.reduce((a, b) => a + b, 0);
-  // Si el giro define qué se vende en cada sucursal, los pedidos respetan esa mezcla.
-  const porTienda = cat.peso
-    ? new Map(tiendas.map((t) => {
-        const pesos = productos.map((p) => cat.peso(t, p.nombre));
-        return [t.id, { pesos, total: pesos.reduce((a, b) => a + b, 0) }];
-      }))
-    : null;
-
   const DIAS = 1826; // 2022-01-01 a 2026-12-31
   const clientes = [];
   const clientesPorCiudad = new Map();
@@ -148,7 +141,41 @@ export function generar(giro) {
   let orden = 100000;
   let diaN = -1;
 
-  for (const anio of ANIOS) {
+  const mkt = esCategory ? mercado(tiendas) : null;
+  if (esCategory) {
+    // Fabricante: sus clientes son las sucursales y sus ventas son lo facturado en SAP.
+    clientes.length = 0;
+    for (const t of tiendas) clientes.push({ id: t.id, nombre: t.nombre, segmento: cat.tipos[t.tipo] });
+    const idProducto = new Map(productos.map((p) => [p.nombre, p.id]));
+    const pedidos = new Map(); // una entrega = una sucursal en un día
+    for (const linea of facturacion(tiendas, mkt.envios)) {
+      const clave = `${linea.fecha}|${linea.tiendaId}`;
+      let pedido = pedidos.get(clave);
+      if (!pedido) {
+        const t = tiendas[linea.tiendaId - 1];
+        const opciones = cat.clientePorTipo[t.tipo];
+        const dist = distribuidores[az() < 0.05 ? distribuidores.length - 1 : opciones[t.id % opciones.length]];
+        const equipo = vendedoresPorRegion.get(t.zona);
+        const pesosV = equipo.map((v) => v.habilidad * Math.max(0.2, 1 + v.tendencia * (Number(linea.fecha.slice(0, 4)) - 2022)));
+        pedido = {
+          orden: ++orden,
+          clienteId: t.id,
+          vendedorId: equipo[elegirPonderado(az, pesosV, pesosV.reduce((a, b) => a + b, 0))].id,
+          distribuidorId: dist.id,
+          canalId: dist.canalId,
+        };
+        pedidos.set(clave, pedido);
+      }
+      const { nombre, ...resto } = linea;
+      hechos.push({ ...pedido, ...resto, productoId: idProducto.get(nombre) });
+    }
+    for (const anio of ANIOS) {
+      for (let d = new Date(Date.UTC(anio, 0, 1)); d.getUTCFullYear() === anio; d.setUTCDate(d.getUTCDate() + 1)) {
+        const mes = d.getUTCMonth();
+        fechas.push({ iso: d.toISOString().slice(0, 10), anio, mes: mes + 1, nombreMes: MESES[mes], trimestre: Math.floor(mes / 3) + 1, dow: d.getUTCDay() });
+      }
+    }
+  } else for (const anio of ANIOS) {
     const fin = new Date(Date.UTC(anio, 11, 31));
     for (let d = new Date(Date.UTC(anio, 0, 1)); d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
       const iso = d.toISOString().slice(0, 10);
@@ -175,8 +202,7 @@ export function generar(giro) {
           const vendedor = equipo[elegirPonderado(az, pesosV, pesosV.reduce((a, b) => a + b, 0))];
           const lineas = 1 + Math.floor(az() * az() * 4);
           for (let l = 0; l < lineas; l++) {
-            const propia = porTienda?.get(t.id);
-            const prod = propia ? productos[elegirPonderado(az, propia.pesos, propia.total)] : mezcla[elegirPonderado(az, pesosProd, totalProd)];
+            const prod = mezcla[elegirPonderado(az, pesosProd, totalProd)];
             const base = prod.precio < 100 ? 6 : prod.precio < 500 ? 3 : 1.6;
             const unidades = 1 + Math.floor(az() * az() * base * cat.ticket * 2);
             const descuento = [0, 0, 0.05, 0.1, 0.15][Math.floor(az() * 5)];
@@ -217,8 +243,8 @@ export function generar(giro) {
     }
   }
   // Rotación semanal por sucursal: lo que alimenta el planograma automático.
-  const anaquel = cat.peso ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
-  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: cat.peso ? mercado(tiendas) : null };
+  const anaquel = esCategory ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
+  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: mkt };
 }
 
 // ---------- carga a Postgres ----------

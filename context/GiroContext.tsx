@@ -14,7 +14,7 @@ const GiroContext = createContext<GiroCtx | null>(null);
 export function GiroProvider({ giro, children }: { giro: Giro; children: React.ReactNode }) {
   const cambiarGiro = (id: string) => {
     document.cookie = `${COOKIE_GIRO}=${id}; path=/; max-age=31536000; samesite=lax`;
-    window.location.reload();
+    window.location.assign("/"); // cada giro abre en su pantalla de inicio
   };
   return <GiroContext.Provider value={{ giro, cambiarGiro }}>{children}</GiroContext.Provider>;
 }

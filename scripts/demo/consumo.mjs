@@ -1,8 +1,10 @@
-// Giro "Bebidas y enlatados": los mismos productos del planograma, con ventas distintas
-// en cada sucursal según su tipo de tienda y la zona del país. Todo es ficticio.
+// Giro "Category management": un fabricante de bebidas y enlatados. Los productos son los del
+// planograma, con ventas distintas en cada sucursal según su tipo y zona. Todo es ficticio.
 import { CATEGORIAS } from "../../lib/anaquel.ts";
 
 const nombreProducto = (p) => (p.bebida ? p.nombre : `${p.marca} ${p.nombre}`);
+// La tienda se queda un margen de ~30 % sobre el precio al público
+const precioFabricante = (p) => Math.round(p.precio * 0.7 * 100) / 100;
 const fichas = CATEGORIAS.flatMap((c) => c.productos.map((p) => ({ c, p })));
 const porNombre = new Map(fichas.map((f) => [nombreProducto(f.p), f]));
 
@@ -45,7 +47,9 @@ export function ventaSemanal(tienda, nombre) {
 
 export const productosAnaquel = fichas.map(({ p }) => ({ codigo: p.id, nombre: nombreProducto(p) }));
 
-export const CONSUMO = {
+const estacion = (m) => [0.9, 0.9, 0.98, 1.06, 1.14, 1.1, 1.02, 1.0, 1.04, 0.98, 1.04, 1.24][m];
+
+export const CATEGORY = {
   tiendaPrefijo: "Súper",
   distribuidores: [
     ["Autoservicios Nacionales", "Autoservicio", 3],
@@ -55,18 +59,72 @@ export const CONSUMO = {
     ["Cadena de Conveniencia", "Conveniencia", 4],
     ["Súper en Línea", "Digital", 2],
   ],
+  // Qué cliente atiende cada tipo de sucursal (posición en la lista de arriba)
+  clientePorTipo: { hiper: [0, 1], super: [0], conveniencia: [4], barrio: [3, 2] },
+  tipos: { hiper: "Hipermercado", super: "Supermercado", conveniencia: "Conveniencia", barrio: "Tienda de barrio" },
+  // Solo nuestras marcas: la competencia aparece en Mercado y en el planograma.
   categorias: CATEGORIAS.flatMap((c) =>
-    c.grupos.map((g) => {
-      const productos = c.productos.filter((p) => p.grupo === g.id);
-      return [g.nombre, productos[0].margen, productos.map((p) => [nombreProducto(p), p.precio])];
+    c.grupos.flatMap((g) => {
+      const productos = c.productos.filter((p) => p.grupo === g.id && p.fabricante === c.nuestro);
+      return productos.length ? [[g.nombre, productos[0].margen, productos.map((p) => [nombreProducto(p), precioFabricante(p)])]] : [];
     }),
   ),
-  estacion: (m) => [0.9, 0.9, 0.98, 1.06, 1.14, 1.1, 1.02, 1.0, 1.04, 0.98, 1.04, 1.24][m],
-  segmentos: ["Mayorista", "Minorista", "Autoservicio", "Cliente final"],
+  segmentos: ["Hipermercado", "Supermercado", "Conveniencia", "Tienda de barrio"],
   ticket: 1,
-  // Qué se vende más en cada sucursal (lo usa el generador de pedidos)
-  peso: ventaSemanal,
 };
+
+/**
+ * Las ventas del fabricante, entrega por entrega. De dic 2025 a nov 2026 suman exactamente las piezas
+ * facturadas que muestra "Mercado vs. ventas"; el resto es historia (y dic 2026 estimado).
+ */
+// Algunas sucursales se empezaron a surtir después de 2022 (son los "clientes nuevos").
+const ALTAS = ["2023-03", "2023-09", "2024-02", "2024-08", "2025-03", "2025-09", "2026-03", "2026-05", "2026-07"];
+
+export function facturacion(tiendas, envios) {
+  const alta = new Map(tiendas.filter((t) => t.tipo === "conveniencia").slice(0, ALTAS.length).map((t, i) => [t.id, ALTAS[i]]));
+  const enSap = new Map(envios.map((e) => [`${e[0].slice(0, 7)}|${e[1]}|${e[2]}|${e[3]}`, e]));
+  const lineas = [];
+  for (const c of CATEGORIAS) {
+    for (const zona of [...new Set(tiendas.map((t) => t.zona))]) {
+      for (const g of c.grupos) {
+        const productos = c.productos.filter((p) => p.grupo === g.id && p.fabricante === c.nuestro);
+        const partes = tiendas.filter((t) => t.zona === zona).flatMap((t) => productos.map((p) => ({ t, p, peso: ventaSemanal(t, nombreProducto(p)) })));
+        if (!partes.length) continue;
+        for (let anio = 2022; anio <= 2026; anio++) {
+          for (let m = 0; m < 12; m++) {
+            const mes = `${anio}-${String(m + 1).padStart(2, "0")}`;
+            const clave = `${mes}|${c.id}|${zona}|${g.id}`;
+            const activas = partes.filter(({ t }) => (alta.get(t.id) ?? "") <= mes);
+            const total = activas.reduce((a, x) => a + x.peso, 0);
+            const sap = enSap.get(clave);
+            const piezas = sap?.[5] ?? Math.round(total * 4.33 * estacion(m) * 0.93 ** (2026 - anio) * (0.95 + huella(clave) * 0.1));
+            let acumulado = 0;
+            let repartido = 0;
+            const desde = lineas.length;
+            for (const { t, p, peso } of activas) {
+              acumulado += (piezas * peso) / total;
+              const u = Math.round(acumulado) - repartido;
+              repartido += u;
+              // Se entrega en una o dos veces al mes (más veces en temporada alta)
+              const dosVeces = huella(`${t.id}|${p.id}|${mes}`) < estacion(m) - 0.35;
+              (dosVeces ? [Math.ceil(u / 2), Math.floor(u / 2)] : [u]).forEach((unidades, mitad) => {
+                if (!unidades) return;
+                const semana = (huella(`${t.id}|${p.id}`) < 0.5 ? 0 : 1) + mitad * 2;
+                const dia = 1 + semana * 7 + Math.floor(huella(`${t.id}|${mes}|${semana}`) * 7);
+                const neto = Math.round(unidades * precioFabricante(p) * 100) / 100;
+                const margenPct = Math.round((p.margen + (huella(`${clave}|${p.id}`) - 0.5) * 6) * 100) / 100;
+                lineas.push({ fecha: `${mes}-${String(dia).padStart(2, "0")}`, tiendaId: t.id, nombre: nombreProducto(p), unidades, neto, margen: Math.round(neto * margenPct) / 100, margenPct });
+              });
+            }
+            // El importe facturado en SAP es la suma de estas mismas entregas
+            if (sap) sap[6] = Math.round(lineas.slice(desde).reduce((t, x) => t + x.neto, 0) * 100) / 100;
+          }
+        }
+      }
+    }
+  }
+  return lineas;
+}
 
 // ---------- Mercado (tipo Nielsen), facturación (tipo SAP) y visitas (tipo Salesforce) ----------
 // Todo es simulado. La historia que cuenta: donde el acomodo se cumple poco, la marca pierde participación.
@@ -94,7 +152,7 @@ export function mercado(tiendas) {
           let pesos = 0;
           for (const t of deZona) {
             for (const p of productos) {
-              const u = ventaSemanal(t, p.bebida ? p.nombre : `${p.marca} ${p.nombre}`) * 4.33;
+              const u = ventaSemanal(t, nombreProducto(p)) * 4.33;
               piezas += u;
               pesos += u * p.precio;
             }
@@ -104,7 +162,7 @@ export function mercado(tiendas) {
           const tendencia = (propio ? (cumple - 79) * 0.0016 : 0) + (huella(`${clave}|${fabricante}`) - 0.5) * 0.012;
           const desajuste = 0.82 + huella(`sap|${clave}`) * 0.42; // lo facturado no siempre sigue a lo vendido
           MESES.forEach((mes, i) => {
-            const factor = CONSUMO.estacion(Number(mes.slice(5)) - 1) * (1 + tendencia * (i - 5.5)) * (0.96 + huella(`${clave}|${fabricante}|${mes}`) * 0.08);
+            const factor = estacion(Number(mes.slice(5)) - 1) * (1 + tendencia * (i - 5.5)) * (0.96 + huella(`${clave}|${fabricante}|${mes}`) * 0.08);
             const monto = Math.round(pesos * factor);
             ventas.push([`${mes}-01`, c.id, zona, g.id, fabricante, Math.round(piezas * factor), monto]);
             if (propio) {
