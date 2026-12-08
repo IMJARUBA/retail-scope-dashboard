@@ -7,7 +7,7 @@
 // Nunca toca retail_scope_rd (los datos originales).
 import pg from "pg";
 import { CATALOGOS, CIUDADES, NOMBRES, APELLIDOS, NOMBRES_PILA } from "./catalogos.mjs";
-import { CONSUMO, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
+import { CONSUMO, mercado, productosAnaquel, tipoDeTienda, ventaSemanal } from "./consumo.mjs";
 
 const SCHEMAS = { consumo: "demo_consumo", retail: "demo_retail", farmacia: "demo_farmacia", ferreteria: "demo_ferreteria", moda: "demo_moda" };
 const ANIOS = [2022, 2023, 2024, 2025, 2026]; // 2025 y 2026 son simulados
@@ -218,7 +218,7 @@ export function generar(giro) {
   }
   // Rotación semanal por sucursal: lo que alimenta el planograma automático.
   const anaquel = cat.peso ? tiendas.flatMap((t) => productosAnaquel.map((p) => [t.id, p.codigo, ventaSemanal(t, p.nombre)])) : null;
-  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel };
+  return { ciudades, tiendas, canales, distribuidores, categorias, productos, clientes, vendedores, metas, fechas, hechos, anaquel, mercado: cat.peso ? mercado(tiendas) : null };
 }
 
 // ---------- carga a Postgres ----------
@@ -278,6 +278,14 @@ async function cargar(schema, d) {
       `);
       await lote("shelf_store", ["store_id", "store_type"], ["int", "text"], d.tiendas.map((t) => [t.id, t.tipo]));
       await lote("shelf_sales", ["store_id", "product_code", "units_week"], ["int", "text", "numeric"], d.anaquel);
+      await cli.query(`
+        CREATE TABLE ${schema}.market_sales (month date, category text, zone text, segment text, manufacturer text, units int, amount numeric(14,2));
+        CREATE TABLE ${schema}.erp_shipments (month date, category text, zone text, segment text, amount numeric(14,2));
+        CREATE TABLE ${schema}.crm_visits (visit_date date, store_id int, category text, compliance int, stockouts int, visitor text);
+      `);
+      await lote("market_sales", ["month", "category", "zone", "segment", "manufacturer", "units", "amount"], ["date", "text", "text", "text", "text", "int", "numeric"], d.mercado.ventas);
+      await lote("erp_shipments", ["month", "category", "zone", "segment", "amount"], ["date", "text", "text", "text", "numeric"], d.mercado.envios);
+      await lote("crm_visits", ["visit_date", "store_id", "category", "compliance", "stockouts", "visitor"], ["date", "int", "text", "int", "int", "text"], d.mercado.visitas);
     }
     await cli.query(`
       CREATE INDEX ON ${schema}.fact_orders (order_date);

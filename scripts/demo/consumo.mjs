@@ -67,3 +67,64 @@ export const CONSUMO = {
   // Qué se vende más en cada sucursal (lo usa el generador de pedidos)
   peso: ventaSemanal,
 };
+
+// ---------- Mercado (tipo Nielsen), facturación (tipo SAP) y visitas (tipo Salesforce) ----------
+// Todo es simulado. La historia que cuenta: donde el acomodo se cumple poco, la marca pierde participación.
+const MESES = ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+const PROMOTORES = ["Ana Torres", "Luis Peña", "María Soto", "Jorge Ruiz", "Paola Cruz", "Raúl Díaz", "Elena Vargas", "Diego Flores"];
+
+function cumplimiento(tienda, categoria) {
+  const castigo = (tienda.zona === "Occidente" && categoria === "enlatados") || (tienda.zona === "Norte" && categoria === "refrescos") ? 16 : tienda.zona === "Sur" ? 7 : 0;
+  return Math.round(68 + huella(`${tienda.nombre}|${categoria}`) * 28 - castigo);
+}
+
+export function mercado(tiendas) {
+  const ventas = [];
+  const envios = [];
+  const visitas = [];
+  for (const c of CATEGORIAS) {
+    for (const zona of [...new Set(tiendas.map((t) => t.zona))]) {
+      const deZona = tiendas.filter((t) => t.zona === zona);
+      const cumple = deZona.reduce((a, t) => a + cumplimiento(t, c.id), 0) / deZona.length;
+      for (const g of c.grupos) {
+        for (const fabricante of Object.keys(c.fabricantes)) {
+          const productos = c.productos.filter((p) => p.grupo === g.id && p.fabricante === fabricante);
+          if (!productos.length) continue;
+          let piezas = 0;
+          let pesos = 0;
+          for (const t of deZona) {
+            for (const p of productos) {
+              const u = ventaSemanal(t, p.bebida ? p.nombre : `${p.marca} ${p.nombre}`) * 4.33;
+              piezas += u;
+              pesos += u * p.precio;
+            }
+          }
+          const clave = `${c.id}|${zona}|${g.id}`;
+          const propio = fabricante === c.nuestro;
+          const tendencia = (propio ? (cumple - 79) * 0.0016 : 0) + (huella(`${clave}|${fabricante}`) - 0.5) * 0.012;
+          const desajuste = 0.82 + huella(`sap|${clave}`) * 0.42; // lo facturado no siempre sigue a lo vendido
+          MESES.forEach((mes, i) => {
+            const factor = CONSUMO.estacion(Number(mes.slice(5)) - 1) * (1 + tendencia * (i - 5.5)) * (0.96 + huella(`${clave}|${fabricante}|${mes}`) * 0.08);
+            const monto = Math.round(pesos * factor);
+            ventas.push([`${mes}-01`, c.id, zona, g.id, fabricante, Math.round(piezas * factor), monto]);
+            if (propio) {
+              const razon = i >= 8 ? desajuste : 0.97 + huella(`sap|${clave}|${mes}`) * 0.06;
+              envios.push([`${mes}-01`, c.id, zona, g.id, Math.round(monto * razon)]);
+            }
+          });
+        }
+      }
+    }
+    // Seis visitas quincenales a cada sucursal
+    for (const t of tiendas) {
+      const base = cumplimiento(t, c.id);
+      for (let v = 0; v < 6; v++) {
+        const fecha = new Date(Date.UTC(2026, 8, 8 + v * 14 + Math.floor(huella(`${t.nombre}|dia|${v}`) * 5))).toISOString().slice(0, 10);
+        const nota = Math.max(35, Math.min(100, Math.round(base + (huella(`${t.nombre}|${c.id}|${v}`) - 0.5) * 14)));
+        const agotados = Math.max(0, Math.round((88 - nota) / 7 + huella(`${t.nombre}|ago|${c.id}|${v}`) * 2 - 0.5));
+        visitas.push([fecha, t.id, c.id, nota, agotados, PROMOTORES[Math.floor(huella(`${t.nombre}|promotor`) * PROMOTORES.length)]]);
+      }
+    }
+  }
+  return { ventas, envios, visitas };
+}
