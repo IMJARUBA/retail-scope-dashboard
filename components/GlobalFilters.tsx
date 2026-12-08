@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Building2, CalendarDays, MapPin, Store } from "lucide-react";
 import { useFilters } from "@/context/FiltersContext";
 import { useGiro } from "@/context/GiroContext";
@@ -26,6 +27,7 @@ function Campo({ etiqueta, icono: Icono, children }: { etiqueta: string; icono: 
 export default function GlobalFilters() {
   const { filters, setFilters } = useFilters();
   const { giro, cambiarGiro } = useGiro();
+  const pathname = usePathname();
   const [opciones, setOpciones] = useState<Opciones>({ anios: [], regiones: [], distribuidores: [] });
 
   useEffect(() => {
@@ -36,6 +38,9 @@ export default function GlobalFilters() {
       })
       .catch(() => {});
   }, [giro.id]);
+
+  // El anaquel tiene sus propios controles: estos filtros de ventas no le aplican.
+  if (pathname === "/anaquel") return null;
 
   return (
     <div className="sticky top-0 z-40 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-200 bg-white/90 py-3 pl-16 pr-5 backdrop-blur-md md:px-8">
