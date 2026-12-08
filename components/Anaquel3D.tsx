@@ -4,16 +4,14 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { Acomodo, Producto } from "@/lib/anaquel";
+import { GRIS, LIQUIDO, armar, lienzo, pintarEtiqueta, type Pieza } from "@/components/envases3d";
+import { BASE_MUEBLE, type Acomodo, type Producto } from "@/lib/anaquel";
 
 // Anaquel en 3D. Medidas: 1 unidad = 1 metro.
 
 export type Vista = "frente" | "angulo";
 
-const GRIS = "#c9ced6";
-const LIQUIDO: Record<string, string> = { cola: "#2b120b", lima: "#cfe9b9", naranja: "#f57c0c", toronja: "#f3a3b4", manzana: "#c8871c" };
-
-type Parte = { malla: THREE.InstancedMesh; dy: number };
+type Parte = { malla: THREE.InstancedMesh; dy: number; papel: Pieza["papel"] };
 type Surtido = { p: Producto; partes: Parte[]; destinos: THREE.Vector3[]; adelante: boolean };
 
 type Escena = {
@@ -26,94 +24,9 @@ type Escena = {
   inicio: number;
   ancho: number;
   alto: number;
+  remate: number; // lo que sobresale arriba del mueble
   sucio: boolean; // solo se vuelve a dibujar cuando algo cambió
 };
-
-function lienzo(ancho: number, alto: number, pintar: (c: CanvasRenderingContext2D) => void) {
-  const el = document.createElement("canvas");
-  el.width = ancho;
-  el.height = alto;
-  pintar(el.getContext("2d")!);
-  const t = new THREE.CanvasTexture(el);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-/** Etiqueta del envase, con la cara repetida dos veces alrededor. `apagado` la deja en gris. */
-function etiqueta(e: Escena, p: Producto, color: string, apagado: boolean) {
-  const clave = `${p.id}|${color}|${apagado}`;
-  const hecha = e.texturas.get(clave);
-  if (hecha) return hecha;
-  const refresco = p.envase === "botella" || p.tamano === "355 ml";
-  const base = apagado ? GRIS : color;
-  const t = lienzo(768, 192, (c) => {
-    c.fillStyle = base;
-    c.fillRect(0, 0, 768, 192);
-    c.textAlign = "center";
-    for (const x of [0, 384]) {
-      if (refresco) {
-        c.strokeStyle = apagado ? "#dfe3e8" : "rgba(255,255,255,.55)";
-        c.lineWidth = 12;
-        c.beginPath();
-        c.moveTo(x, 150);
-        c.bezierCurveTo(x + 110, 105, x + 250, 190, x + 384, 130);
-        c.stroke();
-        c.fillStyle = apagado ? "#f1f3f5" : "#ffffff";
-        const palabras = p.marca.split(" ");
-        const dos = palabras.length > 1;
-        c.font = `italic bold ${dos ? 52 : 66}px Arial`;
-        c.fillText(dos ? palabras.slice(0, -1).join(" ") : p.marca, x + 192, dos ? 68 : 92, 250);
-        if (dos) c.fillText(palabras[palabras.length - 1], x + 192, 120, 250);
-        c.font = "bold 24px Arial";
-        c.fillText(p.tamano, x + 192, 172);
-      } else {
-        c.fillStyle = apagado ? "#eceef1" : "#fffdf7";
-        c.beginPath();
-        c.roundRect(x + 72, 16, 240, 160, 20);
-        c.fill();
-        c.fillStyle = base;
-        c.font = "bold 31px Arial";
-        c.fillText(p.marca.toUpperCase(), x + 192, 56, 222);
-        c.fillStyle = apagado ? "#9aa1ac" : "#1f2937";
-        c.font = "bold 26px Arial";
-        const palabras = p.variedad.split(" ");
-        const mitad = Math.ceil(palabras.length / 2);
-        c.fillText(palabras.slice(0, mitad).join(" "), x + 192, 97, 222);
-        c.fillText(palabras.slice(mitad).join(" "), x + 192, 126, 222);
-        c.fillStyle = base;
-        c.fillRect(x + 132, 140, 120, 28);
-        c.fillStyle = "#ffffff";
-        c.font = "bold 20px Arial";
-        c.fillText(p.tamano, x + 192, 161);
-      }
-    }
-  });
-  t.wrapS = THREE.RepeatWrapping;
-  t.offset.x = 0.25; // deja una cara mirando al frente
-  t.userData.guardada = true;
-  e.texturas.set(clave, t);
-  return t;
-}
-
-function letrero(lineas: string[], color: string, ancho: number, alto: number) {
-  const px = Math.max(96, Math.round(ancho * 1100));
-  const py = Math.round((px * alto) / ancho);
-  const mapa = lienzo(px, py, (c) => {
-    c.fillStyle = color;
-    c.beginPath();
-    c.roundRect(2, 2, px - 4, py - 4, py * 0.16);
-    c.fill();
-    c.fillStyle = "#ffffff";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    lineas.forEach((l, i) => {
-      c.font = `${i ? "" : "bold "}${Math.round((py / (lineas.length + 0.6)) * (i ? 0.82 : 1))}px Arial`;
-      c.fillText(l, px / 2, (py * (i + 0.5 + (lineas.length > 1 ? 0.1 : 0))) / (lineas.length + (lineas.length > 1 ? 0.2 : 0)), px - 14);
-    });
-  });
-  return new THREE.Mesh(new THREE.PlaneGeometry(ancho, alto), new THREE.MeshBasicMaterial({ map: mapa, transparent: true }));
-}
 
 function liberar(grupo: THREE.Object3D) {
   grupo.traverse((o) => {
@@ -128,34 +41,110 @@ function liberar(grupo: THREE.Object3D) {
   });
 }
 
-const metal = () => new THREE.MeshStandardMaterial({ color: "#d7dce2", metalness: 0.9, roughness: 0.3 });
+function guardada(e: Escena, clave: string, crear: () => THREE.CanvasTexture) {
+  let t = e.texturas.get(clave);
+  if (!t) {
+    t = crear();
+    t.userData.guardada = true;
+    e.texturas.set(clave, t);
+  }
+  return t;
+}
 
-/** Piezas que forman un envase: lata (cilindro) o botella (cuerpo, etiqueta y tapa). */
-function armar(p: Producto): { geo: THREE.BufferGeometry; mat: THREE.Material | THREE.Material[]; dy: number }[] {
-  const r = p.ancho / 200;
-  const h = p.alto / 100;
-  const papel = () => new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.1 });
-  if (p.envase === "lata") return [{ geo: new THREE.CylinderGeometry(r, r, h, 26), mat: [papel(), metal(), metal()], dy: 0 }];
-  const perfil = [[0, 0], [0.82, 0], [0.98, 0.035], [0.93, 0.1], [0.98, 0.16], [0.98, 0.6], [0.9, 0.69], [0.55, 0.8], [0.34, 0.87], [0.32, 0.96], [0, 0.96]].map(([x, y]) => new THREE.Vector2(x * r, (y - 0.5) * h));
-  return [
-    { geo: new THREE.LatheGeometry(perfil, 24), mat: new THREE.MeshPhysicalMaterial({ roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08 }), dy: 0 },
-    { geo: new THREE.CylinderGeometry(r * 1.005, r * 1.005, h * 0.27, 26, 1, true), mat: papel(), dy: h * -0.12 },
-    { geo: new THREE.CylinderGeometry(r * 0.37, r * 0.37, h * 0.055, 18), mat: new THREE.MeshStandardMaterial({ roughness: 0.35 }), dy: h * 0.48 },
-  ];
+function plano(mapa: THREE.Texture, ancho: number, alto: number) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(ancho, alto), new THREE.MeshBasicMaterial({ map: mapa, transparent: true, toneMapped: false }));
+}
+
+/** Letrero de color con una o dos líneas. */
+function letrero(lineas: string[], color: string, ancho: number, alto: number, texto = "#ffffff") {
+  const px = Math.max(96, Math.round(ancho * 1300));
+  const py = Math.round((px * alto) / ancho);
+  return plano(
+    lienzo(px, py, (c) => {
+      c.fillStyle = color;
+      c.beginPath();
+      c.roundRect(2, 2, px - 4, py - 4, py * 0.16);
+      c.fill();
+      c.fillStyle = texto;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      const renglon = py / (lineas.length + 0.25);
+      lineas.forEach((l, i) => {
+        c.font = `${i ? "" : "bold "}${Math.round(renglon * (i ? 0.7 : 0.86))}px Arial`;
+        c.fillText(l, px / 2, renglon * (i + 0.65), px - 14);
+      });
+    }),
+    ancho,
+    alto,
+  );
+}
+
+/** Etiqueta de precio del filo de la repisa. */
+function precio(p: Producto) {
+  return lienzo(320, 112, (c) => {
+    c.fillStyle = "#ffffff";
+    c.fillRect(0, 0, 320, 112);
+    c.fillStyle = p.color;
+    c.fillRect(0, 0, 320, 12);
+    c.fillStyle = "#111827";
+    c.textAlign = "left";
+    c.font = "bold 27px Arial";
+    c.fillText(p.marca, 12, 46, 296);
+    c.font = "22px Arial";
+    c.fillStyle = "#4b5563";
+    c.fillText(p.envase === "botella" || p.tamano === "355 ml" ? p.tamano : `${p.variedad} ${p.tamano}`, 12, 74, 190);
+    c.fillStyle = "#111827";
+    c.textAlign = "right";
+    c.font = "bold 54px Arial";
+    c.fillText(`$${p.precio.toFixed(2)}`, 308, 102);
+  });
+}
+
+/** Señal "altura de los ojos" con un ojo dibujado. */
+function senalOjos() {
+  return plano(
+    lienzo(256, 256, (c) => {
+      c.fillStyle = "#f59e0b";
+      c.beginPath();
+      c.roundRect(4, 4, 248, 248, 30);
+      c.fill();
+      c.fillStyle = "#ffffff";
+      c.beginPath();
+      c.moveTo(40, 92);
+      c.quadraticCurveTo(128, 18, 216, 92);
+      c.quadraticCurveTo(128, 166, 40, 92);
+      c.fill();
+      c.fillStyle = "#b45309";
+      c.beginPath();
+      c.arc(128, 92, 30, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#ffffff";
+      c.textAlign = "center";
+      c.font = "bold 40px Arial";
+      c.fillText("A LA ALTURA", 128, 190, 222);
+      c.fillText("DE LOS OJOS", 128, 232, 222);
+    }),
+    0.2,
+    0.2,
+  );
 }
 
 export default function Anaquel3D({
   acomodo,
   vista,
+  puertas,
   resaltar,
   tintes,
+  fotos,
   onSeleccion,
   capturar,
 }: {
   acomodo: Acomodo;
   vista: Vista;
+  puertas: boolean; // refrigerador con puertas de vidrio
   resaltar: Set<string> | null; // productos a color; el resto queda en gris
   tintes: Record<string, string> | null; // color por producto cuando se ve por fabricante, ventas, etc.
+  fotos: Record<string, HTMLImageElement>; // etiquetas cargadas por marca
   onSeleccion: (id: string | null) => void;
   capturar: React.RefObject<(() => string) | null>;
 }) {
@@ -166,12 +155,13 @@ export default function Anaquel3D({
 
   const encuadrar = (e: Escena, v: Vista) => {
     const tan = Math.tan(THREE.MathUtils.degToRad(e.camera.fov / 2));
-    const giro = v === "frente" ? 0 : THREE.MathUtils.degToRad(28);
-    const sube = v === "frente" ? 0.04 : 0.2;
-    // A los lados queda sitio para los letreros de tamaño; en ángulo el mueble ocupa más.
-    const dist = (Math.max((e.alto + 0.3) / 2 / tan, (e.ancho + 0.55) / 2 / (tan * e.camera.aspect)) + 0.25) * (v === "frente" ? 1 : 1.14);
-    e.controls.target.set(0, e.alto / 2 + 0.04, 0);
-    e.camera.position.set(Math.sin(giro) * dist, e.alto / 2 + sube * dist, Math.cos(giro) * dist);
+    const giro = v === "frente" ? 0 : THREE.MathUtils.degToRad(27);
+    const sube = v === "frente" ? 0.02 : 0.14;
+    // A los lados queda sitio para los letreros; en ángulo el mueble ocupa más.
+    const centro = (e.alto + e.remate) / 2 - 0.03;
+    const dist = (Math.max((e.alto + e.remate + 0.14) / 2 / tan, (e.ancho + 0.72) / 2 / (tan * e.camera.aspect)) + 0.25) * (v === "frente" ? 1 : 1.1);
+    e.controls.target.set(0.06, centro, 0);
+    e.camera.position.set(0.06 + Math.sin(giro) * dist, centro + sube * dist, Math.cos(giro) * dist);
     e.controls.update();
     e.sucio = true;
   };
@@ -205,28 +195,29 @@ export default function Anaquel3D({
       el.textContent = "Este navegador no puede mostrar la vista en 3D.";
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false; // las sombras solo cambian al acomodar
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#f4f6fb");
+    scene.background = new THREE.Color("#eef1f7");
     const pmrem = new THREE.PMREMGenerator(renderer);
     const ambiente = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = ambiente.texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.6;
 
-    const sol = new THREE.DirectionalLight(0xffffff, 1.5);
-    sol.position.set(1.4, 3.2, 3);
+    const sol = new THREE.DirectionalLight(0xffffff, 1.6);
+    sol.position.set(0.5, 3.4, 3);
     sol.castShadow = true;
     sol.shadow.mapSize.set(2048, 2048);
-    Object.assign(sol.shadow.camera, { left: -3.2, right: 3.2, top: 3, bottom: -1 });
-    sol.shadow.bias = -0.0005;
-    scene.add(sol, new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.7));
+    Object.assign(sol.shadow.camera, { left: -3.4, right: 3.4, top: 3.4, bottom: -1 });
+    sol.shadow.bias = -0.0004;
+    scene.add(sol, new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.65));
 
-    const piso = new THREE.Mesh(new THREE.PlaneGeometry(14, 8), new THREE.ShadowMaterial({ opacity: 0.12 }));
+    const piso = new THREE.Mesh(new THREE.PlaneGeometry(14, 8), new THREE.ShadowMaterial({ opacity: 0.1 }));
     piso.rotation.x = -Math.PI / 2;
     piso.receiveShadow = true;
     scene.add(piso);
@@ -235,7 +226,7 @@ export default function Anaquel3D({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.screenSpacePanning = true;
-    controls.minDistance = 0.5;
+    controls.minDistance = 0.4;
     controls.maxDistance = 14;
     controls.maxPolarAngle = Math.PI / 2;
     controls.minAzimuthAngle = -Math.PI / 2.4;
@@ -243,7 +234,7 @@ export default function Anaquel3D({
 
     const contenido = new THREE.Group();
     scene.add(contenido);
-    const e: Escena = { renderer, camera, controls, contenido, surtido: [], texturas: new Map(), inicio: 0, ancho: 2.4, alto: 1.2, sucio: true };
+    const e: Escena = { renderer, camera, controls, contenido, surtido: [], texturas: new Map(), inicio: 0, ancho: 2.4, alto: 1.7, remate: 0.17, sucio: true };
     escena.current = e;
     capturar.current = () => {
       renderer.render(scene, camera);
@@ -307,79 +298,160 @@ export default function Anaquel3D({
     };
   }, [capturar]);
 
-  // Mueble, envases y letreros: se rehacen cuando cambia el acomodo.
+  // Mueble, envases, precios y letreros: se rehacen cuando cambia el acomodo.
   useEffect(() => {
     const e = escena.current;
     if (!e) return;
     liberar(e.contenido);
     e.contenido.clear();
 
-    const { categoria, repisas } = acomodo;
-    const ancho = acomodo.anchoCm / 100;
-    const ultima = repisas[repisas.length - 1];
-    const alto = (ultima.y + ultima.alto) / 100;
-    const grueso = Math.max(...categoria.productos.map((p) => p.ancho)) / 100;
-    const fondo = grueso * categoria.fondo + 0.04;
-    const cambioTamano = ancho !== e.ancho || alto !== e.alto;
+    const { categoria, repisas, medidas } = acomodo;
+    const ancho = medidas.ancho / 100;
+    const alto = medidas.alto / 100;
+    const fondo = medidas.fondo / 100;
+    const frio = medidas.mueble === "refrigerador";
+    const cabecera = medidas.mueble === "cabecera";
+    const remate = cabecera || frio ? 0.36 : 0.17;
+    const cambioTamano = ancho !== e.ancho || alto !== e.alto || remate !== e.remate;
+    e.remate = remate;
     e.ancho = ancho;
     e.alto = alto;
 
-    const mueble = new THREE.MeshStandardMaterial({ color: "#e5e9f0", roughness: 0.55, metalness: 0.15 });
-    const tabla = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material = mueble) => {
+    const estandar = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2, ...extra });
+    const tabla = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
       const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       o.position.set(x, y, z);
       o.castShadow = o.receiveShadow = true;
       e.contenido.add(o);
+      return o;
     };
-    const base = repisas[0].y / 100;
-    tabla(ancho + 0.06, alto, 0.02, 0, alto / 2, -fondo / 2 - 0.01);
-    for (const lado of [-1, 1]) tabla(0.025, alto, fondo, lado * (ancho / 2 + 0.018), alto / 2, 0);
-    tabla(ancho + 0.06, base - 0.015, fondo + 0.02, 0, (base - 0.015) / 2, 0.01);
-    tabla(ancho + 0.06, 0.025, fondo, 0, alto + 0.01, 0);
+    const poner = (o: THREE.Object3D, x: number, y: number, z: number) => {
+      o.position.set(x, y, z);
+      e.contenido.add(o);
+    };
 
+    const exterior = frio ? "#1f2937" : cabecera ? "#31587f" : "#cfd6e0";
+    const interior = frio ? "#f8fbff" : "#e9edf3";
+    const base = BASE_MUEBLE / 100;
+
+    // Respaldo (perforado en góndola y cabecera)
+    const respaldo = estandar(interior);
+    if (!frio) {
+      const puntos = lienzo(64, 64, (c) => {
+        c.fillStyle = "#ffffff";
+        c.fillRect(0, 0, 64, 64);
+        c.fillStyle = "#9aa6b8";
+        c.beginPath();
+        c.arc(32, 32, 7, 0, Math.PI * 2);
+        c.fill();
+      });
+      puntos.wrapS = puntos.wrapT = THREE.RepeatWrapping;
+      puntos.repeat.set(ancho / 0.045, alto / 0.045);
+      respaldo.map = puntos;
+    }
+    tabla(ancho + 0.04, alto, 0.02, 0, alto / 2, -fondo / 2 - 0.01, respaldo);
+
+    // Costados, zoclo y techo
+    const lado = estandar(exterior, { roughness: 0.4, metalness: 0.45 });
+    const grosor = frio ? 0.055 : 0.025;
+    for (const s of [-1, 1]) tabla(grosor, alto + (frio ? 0.03 : 0), fondo + 0.03, s * (ancho / 2 + grosor / 2 + 0.004), alto / 2, 0, lado);
+    tabla(ancho + 0.02, base - 0.015, fondo + 0.03, 0, (base - 0.015) / 2, 0.005, frio ? lado : estandar("#475569"));
+    tabla(ancho + 2 * grosor, frio ? 0.05 : 0.025, fondo + 0.03, 0, alto + (frio ? 0.025 : 0.012), 0, lado);
+
+    // Letrero superior de la cabecera o del refrigerador
     const colorGrupo = (id: string) => categoria.grupos.find((g) => g.id === id)!.color;
-    for (const r of repisas) {
-      const y = r.y / 100;
-      tabla(ancho, 0.015, fondo, 0, y - 0.0075, 0);
-      // Cenefa del color del bloque en el filo de cada repisa
-      for (const b of acomodo.bloques) {
-        if (!b.ancho) continue;
-        tabla(Math.max(0.004, b.ancho / 100 - 0.004), 0.022, 0.006, -ancho / 2 + (b.x + b.ancho / 2) / 100, y - 0.011, fondo / 2 + 0.004, new THREE.MeshStandardMaterial({ color: colorGrupo(b.id), roughness: 0.5 }));
-      }
-      if (r.nombre) {
-        const l = letrero([r.nombre], "#475569", 0.17, 0.07);
-        l.position.set(-ancho / 2 - 0.13, y + 0.07, fondo / 2);
-        e.contenido.add(l);
-      }
+    let yBloques = alto + 0.095;
+    if (cabecera || frio) {
+      const titulo = letrero([frio ? "BEBIDAS BIEN FRÍAS" : "LO MÁS BUSCADO"], frio ? "#0ea5e9" : "#2f6690", ancho + 2 * grosor, 0.17);
+      poner(titulo, 0, alto + 0.135, fondo / 2 + 0.017);
+      tabla(ancho + 2 * grosor, 0.17, 0.02, 0, alto + 0.135, fondo / 2, lado);
+      yBloques = alto + 0.295;
     }
     for (const b of acomodo.bloques) {
-      if (b.ancho < acomodo.anchoCm * 0.045) continue;
-      const l = letrero([categoria.grupos.find((g) => g.id === b.id)!.nombre, `${Math.round((100 * b.ancho) / acomodo.anchoCm)} %`], colorGrupo(b.id), b.ancho / 100 - 0.008, 0.11);
-      l.position.set(-ancho / 2 + (b.x + b.ancho / 2) / 100, alto + 0.09, fondo / 2);
-      e.contenido.add(l);
+      if (b.ancho < medidas.ancho * 0.045) continue;
+      poner(letrero([categoria.grupos.find((g) => g.id === b.id)!.nombre, `${Math.round((100 * b.ancho) / medidas.ancho)} %`], colorGrupo(b.id), b.ancho / 100 - 0.008, 0.11), -ancho / 2 + (b.x + b.ancho / 2) / 100, yBloques, fondo / 2);
     }
 
+    // Repisas con su riel de precios
+    const led = new THREE.MeshBasicMaterial({ color: "#dff3ff", toneMapped: false });
+    repisas.forEach((r, nivel) => {
+      const y = r.y / 100;
+      tabla(ancho, frio ? 0.008 : 0.015, fondo, 0, y - (frio ? 0.004 : 0.0075), 0, frio ? estandar("#cbd5e1", { metalness: 0.9, roughness: 0.25 }) : estandar("#f1f4f8"));
+      tabla(ancho, 0.05, 0.006, 0, y - 0.03, fondo / 2 + 0.004, estandar("#e2e8f0", { metalness: 0.6, roughness: 0.3 }));
+      for (const b of acomodo.bloques) {
+        if (!b.ancho) continue;
+        tabla(Math.max(0.004, b.ancho / 100 - 0.004), 0.007, 0.004, -ancho / 2 + (b.x + b.ancho / 2) / 100, y - 0.0035, fondo / 2 + 0.008, estandar(colorGrupo(b.id)));
+      }
+      if (frio) tabla(ancho - 0.02, 0.008, 0.012, 0, y + r.alto / 100 - 0.016, fondo / 2 - 0.02, led.clone());
+      if (r.nombre) poner(letrero([r.nombre], "#475569", 0.19, 0.07), -ancho / 2 - grosor - 0.13, y + 0.07, fondo / 2);
+
+      // Una etiqueta de precio por cada tramo de un mismo producto
+      const fila = acomodo.columnas.filter((c) => c.nivel === nivel).sort((a, b) => a.x - b.x);
+      for (let i = 0; i < fila.length; ) {
+        let j = i;
+        while (j + 1 < fila.length && fila[j + 1].p.id === fila[i].p.id) j++;
+        const p = fila[i].p;
+        const tramo = (fila[j].x - fila[i].x + p.ancho) / 100;
+        const w = Math.min(0.145, tramo - 0.004);
+        poner(plano(guardada(e, `precio|${p.id}`, () => precio(p)), w, w * 0.35), -ancho / 2 + (fila[i].x - p.ancho / 2) / 100 + w / 2 + 0.002, y - 0.031, fondo / 2 + 0.0085);
+        i = j + 1;
+      }
+    });
+
+    // Marca de la altura de los ojos
+    const ojos = repisas.filter((r) => r.zona === "ojos");
+    if (ojos.length) {
+      const desde = ojos[0].y / 100;
+      const hasta = (ojos[ojos.length - 1].y + ojos[ojos.length - 1].alto) / 100;
+      const x = ancho / 2 + grosor + 0.035;
+      tabla(0.014, hasta - desde, 0.014, x, (desde + hasta) / 2, fondo / 2, new THREE.MeshBasicMaterial({ color: "#f59e0b", toneMapped: false }));
+      poner(senalOjos(), x + 0.125, (desde + hasta) / 2, fondo / 2);
+    }
+
+    // Puertas de vidrio del refrigerador
+    if (frio && puertas) {
+      const cuantas = Math.max(1, Math.round(ancho / 0.75));
+      const w = ancho / cuantas;
+      const h = alto - base + 0.01;
+      const marco = estandar("#111827", { metalness: 0.8, roughness: 0.25 });
+      for (let i = 0; i < cuantas; i++) {
+        const cx = -ancho / 2 + w * (i + 0.5);
+        const z = fondo / 2 + 0.045;
+        for (const s of [-1, 1]) tabla(0.018, h, 0.018, cx + s * (w / 2 - 0.009), base + h / 2, z, marco);
+        for (const yy of [base + 0.009, base + h - 0.009]) tabla(w, 0.018, 0.018, cx, yy, z, marco);
+        const vidrio = tabla(w - 0.036, h - 0.036, 0.004, cx, base + h / 2, z, new THREE.MeshPhysicalMaterial({ color: "#dbeafe", transparent: true, opacity: 0.09, roughness: 0.02, clearcoat: 1, depthWrite: false, envMapIntensity: 2 }));
+        vidrio.castShadow = false;
+        tabla(0.014, h * 0.35, 0.022, cx + w / 2 - 0.045, base + h * 0.55, z + 0.025, estandar("#e5e7eb", { metalness: 0.95, roughness: 0.2 }));
+      }
+    }
+
+    // Envases
     e.surtido = [];
     for (const p of categoria.productos) {
       const columnas = acomodo.columnas.filter((c) => c.p.id === p.id);
       if (!columnas.length) continue;
       const radio = p.ancho / 200;
       const destinos = columnas.flatMap((c) =>
-        Array.from({ length: categoria.fondo }, (_, k) => new THREE.Vector3(-ancho / 2 + c.x / 100, (repisas[c.nivel].y + p.alto / 2) / 100, fondo / 2 - radio - 0.012 - k * (radio * 2 + 0.002))),
+        Array.from({ length: c.apilado }, (_, piso) =>
+          Array.from({ length: acomodo.profundidad(p) }, (_, k) =>
+            new THREE.Vector3(-ancho / 2 + c.x / 100, (repisas[c.nivel].y + p.alto / 2 + piso * p.alto) / 100, fondo / 2 - radio - 0.012 - k * (radio * 2 + 0.001)),
+          ),
+        ).flat(),
       );
-      const partes = armar(p).map(({ geo, mat, dy }) => {
+      const partes = armar(p).map(({ geo, mat, dy, papel }) => {
         const malla = new THREE.InstancedMesh(geo, mat, destinos.length);
-        malla.castShadow = malla.receiveShadow = true;
+        malla.castShadow = papel !== "plastico";
+        malla.receiveShadow = papel !== "plastico";
         malla.frustumCulled = false;
         e.contenido.add(malla);
-        return { malla, dy };
+        return { malla, dy, papel };
       });
       e.surtido.push({ p, partes, destinos, adelante: false });
     }
     e.inicio = performance.now();
     e.renderer.shadowMap.needsUpdate = true;
     if (cambioTamano) encuadrar(e, caja.current!.dataset.vista as Vista);
-  }, [acomodo]);
+  }, [acomodo, puertas]);
 
   // Colores: etiqueta normal, tinte por criterio o gris para lo que no está en el filtro.
   useEffect(() => {
@@ -388,22 +460,18 @@ export default function Anaquel3D({
     for (const s of e.surtido) {
       const apagado = resaltar !== null && !resaltar.has(s.p.id);
       s.adelante = resaltar !== null && !apagado;
-      const color = tintes?.[s.p.id] ?? s.p.color;
-      const mapa = etiqueta(e, s.p, color, apagado);
-      const pintar = (m: THREE.MeshStandardMaterial) => {
-        m.map = mapa;
-        m.needsUpdate = true;
-      };
-      const mats = s.partes.map((x) => x.malla.material);
-      if (s.p.envase === "lata") {
-        const [lado, ...tapas] = mats[0] as THREE.MeshStandardMaterial[];
-        pintar(lado);
-        tapas.forEach((t) => t.color.set(apagado ? "#e8eaee" : "#d7dce2"));
-      } else {
-        const [cuerpo, banda, tapa] = mats as THREE.MeshStandardMaterial[];
-        cuerpo.color.set(apagado ? "#dde1e6" : (tintes?.[s.p.id] ?? LIQUIDO[s.p.grupo] ?? s.p.color));
-        pintar(banda);
-        tapa.color.set(apagado ? GRIS : color);
+      const tinte = tintes?.[s.p.id];
+      const color = tinte ?? s.p.color;
+      const foto = tinte ? undefined : fotos[s.p.marca];
+      const mapa = guardada(e, `${s.p.id}|${color}|${apagado}|${foto?.src.length ?? 0}`, () => pintarEtiqueta(s.p, color, apagado, foto));
+      for (const parte of s.partes) {
+        const m = parte.malla.material as THREE.MeshStandardMaterial;
+        if (parte.papel === "etiqueta") {
+          m.map = mapa;
+          m.needsUpdate = true;
+        } else if (parte.papel === "liquido") m.color.set(apagado ? "#dde1e6" : (tinte ?? LIQUIDO[s.p.grupo] ?? s.p.color));
+        else if (parte.papel === "tapa") m.color.set(apagado ? GRIS : color);
+        else if (parte.papel === "metal") m.color.set(apagado ? "#eceef2" : "#dfe3e8");
       }
     }
     if (!e.inicio) {
@@ -411,7 +479,7 @@ export default function Anaquel3D({
       e.renderer.shadowMap.needsUpdate = true;
     }
     e.sucio = true;
-  }, [acomodo, resaltar, tintes]);
+  }, [acomodo, puertas, resaltar, tintes, fotos]);
 
   useEffect(() => {
     if (escena.current) encuadrar(escena.current, vista);

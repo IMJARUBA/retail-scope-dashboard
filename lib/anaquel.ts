@@ -39,8 +39,7 @@ export type Categoria = {
   escenarios: Escenario[];
   /** Si cada repisa es un tamaño (de abajo hacia arriba). */
   repisasPorTamano?: string[];
-  anchos: number[]; // cm
-  fondo: number; // piezas una detrás de otra
+  medidas: Medidas; // mueble con el que abre
 };
 
 export type Mezcla = Record<string, number>;
@@ -80,8 +79,7 @@ const ENLATADOS: Categoria = {
     { id: "ve400", nombre: "Vegetales grandes", color: "#0d9488" },
   ],
   mezclaHoy: { ch105: 15, ch220: 22, ch380: 21, ve220: 22, ve400: 20 },
-  anchos: [120, 240, 360],
-  fondo: 3,
+  medidas: { mueble: "gondola", ancho: 240, alto: 170, fondo: 35, pisos: 5 },
   productos: [
     lata("ch105", "Cosecha Mayor", "Jalapeños en rajas", "105 g", 11.5, 43, 2),
     lata("ch105", "Cosecha Mayor", "Chipotles adobados", "105 g", 16.9, 33, 1),
@@ -173,8 +171,7 @@ const REFRESCOS: Categoria = {
   nuestro: "aurora",
   grupos: SABORES,
   mezclaHoy: { cola: 40, lima: 16, naranja: 17, toronja: 14, manzana: 13 },
-  anchos: [240, 360, 480],
-  fondo: 3,
+  medidas: { mueble: "gondola", ancho: 360, alto: 195, fondo: 42, pisos: 5 },
   repisasPorTamano: ["3 L", "2 L", "600 ml", "355 ml"],
   productos: refrescos(),
   escenarios: [
@@ -223,98 +220,202 @@ export function ajustarMezcla(mezcla: Mezcla, id: string, valor: number): Mezcla
   return nueva;
 }
 
-export type Columna = { p: Producto; x: number; nivel: number }; // x = centro, cm desde la izquierda
+export type Mueble = "gondola" | "cabecera" | "refrigerador";
+export type Medidas = { mueble: Mueble; ancho: number; alto: number; fondo: number; pisos: number }; // cm
+export type Cambios = { espacio: Record<string, number>; aLosOjos: string[] }; // ajustes hechos a mano
+
+export const SIN_CAMBIOS: Cambios = { espacio: {}, aLosOjos: [] };
+
+export type Zona = "ojos" | "manos" | "alto" | "piso";
+export const ZONAS: Record<Zona, { nombre: string; efecto: number }> = {
+  // efecto = cuánto ayuda a la venta estar en esa altura (supuesto de la demostración)
+  ojos: { nombre: "Altura de los ojos", efecto: 1.12 },
+  manos: { nombre: "Altura de las manos", efecto: 1.05 },
+  alto: { nombre: "Parte alta", efecto: 0.94 },
+  piso: { nombre: "Parte baja", efecto: 0.9 },
+};
+const OJOS = 140; // cm desde el piso
+
+export type Columna = { p: Producto; x: number; nivel: number; apilado: number }; // x = centro, cm desde la izquierda
 export type Bloque = { id: string; x: number; ancho: number };
+export type Repisa = { y: number; alto: number; nombre?: string; zona: Zona };
 export type Acomodo = {
   categoria: Categoria;
+  medidas: Medidas;
   columnas: Columna[];
   bloques: Bloque[];
   frentes: Record<string, number>;
-  repisas: { y: number; alto: number; nombre?: string }[]; // de abajo hacia arriba, cm
-  anchoCm: number;
+  piezas: Record<string, number>; // frentes × apilado × fondo
+  repisas: Repisa[]; // de abajo hacia arriba
+  profundidad: (p: Producto) => number;
 };
 
-const BASE = 12; // altura de la primera repisa, cm
+export const BASE_MUEBLE = 12; // altura de la primera repisa, cm
 
-export function acomodar(c: Categoria, e: Escenario, mezcla: Mezcla, anchoCm: number, niveles: number, criterio: "hoy" | "mercado"): Acomodo {
-  const filas = c.repisasPorTamano
-    ? c.repisasPorTamano.map((t) => ({ nombre: t as string | undefined, productos: c.productos.filter((p) => p.tamano === t) }))
-    : Array.from({ length: niveles }, () => ({ nombre: undefined as string | undefined, productos: c.productos }));
+/** Qué tamaños van en cada repisa (de abajo hacia arriba): lo pesado abajo. */
+function tamanosPorRepisa(c: Categoria, e: Escenario, pisos: number): string[][] {
+  let grupos = c.repisasPorTamano!.map((t) => ({ tamanos: [t], venta: c.productos.filter((p) => p.tamano === t).reduce((a, p) => a + venta(p, e), 0) }));
+  // Con pocas repisas se juntan los tamaños vecinos que menos venden
+  while (grupos.length > pisos) {
+    let i = 0;
+    for (let k = 1; k < grupos.length - 1; k++) if (grupos[k].venta + grupos[k + 1].venta < grupos[i].venta + grupos[i + 1].venta) i = k;
+    grupos.splice(i, 2, { tamanos: [...grupos[i].tamanos, ...grupos[i + 1].tamanos], venta: grupos[i].venta + grupos[i + 1].venta });
+  }
+  // Con repisas de sobra, las extra son para lo que más vende (el tamaño más pesado se queda en una)
+  const cuantas = grupos.map(() => 1);
+  for (let libre = pisos - grupos.length; libre > 0; libre--) {
+    let mejor = grupos.length > 1 ? 1 : 0;
+    grupos.forEach((g, i) => {
+      if (i && g.venta / (cuantas[i] + 1) > grupos[mejor].venta / (cuantas[mejor] + 1)) mejor = i;
+    });
+    cuantas[mejor]++;
+  }
+  return grupos.flatMap((g, i) => Array.from({ length: cuantas[i] }, () => g.tamanos));
+}
 
-  let y = BASE;
-  const repisas = filas.map((f) => {
-    const alto = c.repisasPorTamano ? Math.max(...f.productos.map((p) => p.alto)) + 5 : 19;
-    const r = { y, alto, nombre: f.nombre };
-    y += alto;
-    return r;
-  });
+/** Reparte las repisas dentro del alto disponible; si no caben, usa menos. */
+function repisasDe(c: Categoria, e: Escenario, m: Medidas): (Repisa & { tamanos: string[] | null })[] {
+  const util = m.alto - BASE_MUEBLE - (m.mueble === "refrigerador" ? 8 : 0);
+  for (let n = Math.max(1, m.pisos); n >= 1; n--) {
+    const tamanos = c.repisasPorTamano ? tamanosPorRepisa(c, e, n) : null;
+    const minimos = Array.from({ length: n }, (_, i) =>
+      Math.max(...c.productos.filter((p) => !tamanos || tamanos[i].includes(p.tamano)).map((p) => p.alto)) + 4,
+    );
+    const total = minimos.reduce((a, b) => a + b, 0);
+    if (total > util && n > 1) continue;
+    const extra = Math.max(0, util - total) / n;
+    let y = BASE_MUEBLE;
+    return minimos.map((min, i) => {
+      const alto = min + extra;
+      const mira = y + Math.min(alto, min) / 2;
+      const zona: Zona = mira < 60 ? "piso" : mira < 108 ? "manos" : mira <= 165 ? "ojos" : "alto";
+      const r = { y, alto, zona, nombre: tamanos ? tamanos[i].join(" y ") : undefined, tamanos: tamanos ? tamanos[i] : null };
+      y += alto;
+      return r;
+    });
+  }
+  return [];
+}
+
+/**
+ * Ancho de cada bloque según la mezcla. En muebles angostos, un grupo con espacio asignado
+ * recibe al menos lo que ocupa su envase más ancho, para que no queden huecos.
+ */
+function anchosDeBloque(c: Categoria, mezcla: Mezcla, total: number): number[] {
+  const parte = c.grupos.map((g) => mezcla[g.id] ?? 0);
+  const minimo = c.grupos.map((g, i) => (parte[i] ? Math.max(...c.productos.filter((p) => p.grupo === g.id).map((p) => p.ancho)) + 0.4 : 0));
+  const fijo = parte.map(() => false);
+  for (;;) {
+    const libre = total - minimo.reduce((a, v, i) => a + (fijo[i] ? v : 0), 0);
+    const suma = parte.reduce((a, v, i) => a + (fijo[i] ? 0 : v), 0);
+    const anchos = parte.map((v, i) => (fijo[i] ? minimo[i] : suma ? (libre * v) / suma : 0));
+    const corto = anchos.findIndex((v, i) => v < minimo[i] - 0.001);
+    if (corto < 0 || libre < 0) return libre < 0 ? parte.map((v) => (total * v) / 100) : anchos;
+    fijo[corto] = true;
+  }
+}
+
+/**
+ * Arma el planograma.
+ * "mercado": cada bloque reparte frentes según la venta y coloca lo más vendido a la altura de los ojos.
+ * "hoy": como suele estar en tienda, con el mismo reparto en todas las repisas y sin pensar en la altura.
+ */
+export function acomodar(c: Categoria, e: Escenario, mezcla: Mezcla, m: Medidas, criterio: "hoy" | "mercado", cambios: Cambios = SIN_CAMBIOS): Acomodo {
+  const filas = repisasDe(c, e, m);
+  const profundidad = (p: Producto) => Math.max(1, Math.min(8, Math.floor((m.fondo - 2) / p.ancho)));
+  const apilado = (p: Producto, alto: number) => (p.envase === "lata" && p.alto * 2 + 3 <= alto ? 2 : 1);
+  const peso = (p: Producto) => (criterio === "hoy" ? p.hoy : venta(p, e) * Math.pow(1.5, cambios.espacio[p.id] ?? 0));
+  const estrella = (p: Producto) => (cambios.aLosOjos.includes(p.id) ? 1e12 : 0) + peso(p);
+  const porAltura = filas.map((_, i) => i).sort((a, b) => Math.abs(filas[a].y + filas[a].alto / 2 - OJOS) - Math.abs(filas[b].y + filas[b].alto / 2 - OJOS));
+  const orden = Object.keys(c.fabricantes);
 
   const columnas: Columna[] = [];
   const bloques: Bloque[] = [];
-  const frentes: Record<string, number> = {};
-  const orden = Object.keys(c.fabricantes);
   let inicio = 0;
 
-  for (const g of c.grupos) {
-    const ancho = (anchoCm * (mezcla[g.id] ?? 0)) / 100;
+  const anchos = anchosDeBloque(c, mezcla, m.ancho);
+  for (const [n, g] of c.grupos.entries()) {
+    const ancho = anchos[n];
     bloques.push({ id: g.id, x: inicio, ancho });
-    filas.forEach((fila, nivel) => {
-      const peso = (p: Producto) => (criterio === "mercado" ? venta(p, e) : p.hoy);
-      const lista = fila.productos.filter((p) => p.grupo === g.id).sort((a, b) => peso(b) - peso(a));
-      if (!lista.length) return;
-      const paso = Math.max(...lista.map((p) => p.ancho)) + 0.4;
-      const caben = Math.floor((ancho + 0.001) / paso);
 
-      // Una columna para cada producto (los que más venden primero); las demás, en proporción a su peso.
-      const cuantas: number[] = lista.map((_, i) => (i < caben ? 1 : 0));
-      for (let libre = caben - cuantas.reduce((a, b) => a + b, 0); libre > 0; libre--) {
+    // Las repisas que admiten los mismos productos se llenan juntas
+    const juegos = new Map<string, number[]>();
+    porAltura.forEach((i) => {
+      const clave = filas[i].tamanos?.join("|") ?? "";
+      juegos.set(clave, [...(juegos.get(clave) ?? []), i]);
+    });
+
+    for (const niveles of juegos.values()) {
+      const admite = filas[niveles[0]].tamanos;
+      const lista = c.productos.filter((p) => p.grupo === g.id && (!admite || admite.includes(p.tamano))).sort((a, b) => estrella(b) - estrella(a));
+      if (!lista.length) continue;
+      const paso = Math.max(...lista.map((p) => p.ancho)) + 0.4;
+      const porRepisa = Math.floor((ancho + 0.001) / paso);
+      const espacios = porRepisa * (criterio === "hoy" ? 1 : niveles.length);
+
+      // Un frente para cada producto (los que más venden primero); los demás, en proporción
+      const cuantos: number[] = lista.map((_, i) => (i < espacios ? 1 : 0));
+      for (let libre = espacios - cuantos.reduce((a, b) => a + b, 0); libre > 0; libre--) {
         let mejor = 0;
         lista.forEach((p, i) => {
-          if (peso(p) / (cuantas[i] + 1) > peso(lista[mejor]) / (cuantas[mejor] + 1)) mejor = i;
+          if (peso(p) / (cuantos[i] + 1) > peso(lista[mejor]) / (cuantos[mejor] + 1)) mejor = i;
         });
-        cuantas[mejor]++;
+        cuantos[mejor]++;
       }
+      const fila = lista.flatMap((p, i) => Array.from({ length: cuantos[i] }, () => p));
+      const margen = (ancho - porRepisa * paso) / 2;
 
-      // Bloque por fabricante y marca: quedan juntos y en el mismo orden en todas las repisas.
-      const juntos = lista
-        .map((p, i) => ({ p, n: cuantas[i] }))
-        .sort((a, b) => orden.indexOf(a.p.fabricante) - orden.indexOf(b.p.fabricante) || a.p.marca.localeCompare(b.p.marca));
-      const margen = (ancho - caben * paso) / 2;
-      let col = 0;
-      for (const { p, n } of juntos) {
-        frentes[p.id] = (frentes[p.id] ?? 0) + n;
-        for (let k = 0; k < n; k++, col++) columnas.push({ p, x: inicio + margen + col * paso + paso / 2, nivel });
-      }
-    });
+      niveles.forEach((nivel, turno) => {
+        const aqui = criterio === "hoy" ? fila : fila.slice(turno * porRepisa, (turno + 1) * porRepisa);
+        // Dentro de la repisa, cada fabricante y marca queda junto
+        [...aqui]
+          .sort((a, b) => orden.indexOf(a.fabricante) - orden.indexOf(b.fabricante) || a.marca.localeCompare(b.marca) || a.id.localeCompare(b.id))
+          .forEach((p, col) => columnas.push({ p, x: inicio + margen + col * paso + paso / 2, nivel, apilado: apilado(p, filas[nivel].alto) }));
+      });
+    }
     inicio += ancho;
   }
-  return { categoria: c, columnas, bloques, frentes, repisas, anchoCm };
+
+  const frentes: Record<string, number> = {};
+  const piezas: Record<string, number> = {};
+  for (const col of columnas) {
+    frentes[col.p.id] = (frentes[col.p.id] ?? 0) + 1;
+    piezas[col.p.id] = (piezas[col.p.id] ?? 0) + col.apilado * profundidad(col.p);
+  }
+  return { categoria: c, medidas: m, columnas, bloques, frentes, piezas, repisas: filas, profundidad };
 }
 
 /** Días que dura el producto en anaquel antes de agotarse, con la venta promedio. */
-export const diasInventario = (p: Producto, e: Escenario, frentes: number, fondo: number) => (frentes * fondo) / (unidades(p, e) / 7);
+export const diasInventario = (p: Producto, e: Escenario, a: Acomodo) => (a.piezas[p.id] ?? 0) / (unidades(p, e) / 7);
+
+/** Efecto promedio de la altura a la que quedó un producto. */
+function altura(a: Acomodo, id: string) {
+  const suyas = a.columnas.filter((c) => c.p.id === id);
+  return suyas.length ? suyas.reduce((s, c) => s + ZONAS[a.repisas[c.nivel].zona].efecto, 0) / suyas.length : 1;
+}
 
 export type Resumen = { frentes: number; piezas: number; riesgo: number; ventaSemana: number };
 
 /**
- * Indicadores del acomodo. La venta estimada es ilustrativa: supone que dar el doble de
- * frentes sube la venta cerca de 11 % y que un producto con menos de 3 días de inventario pierde parte de ella.
+ * Indicadores del acomodo. La venta estimada es ilustrativa: considera cuántos frentes tiene
+ * cada producto, a qué altura quedó y lo que se pierde si no alcanza para 3 días.
  */
 export function resumir(a: Acomodo, referencia: Acomodo, e: Escenario): Resumen {
-  const { fondo, productos } = a.categoria;
-  let frentes = 0, riesgo = 0, total = 0;
-  for (const p of productos) {
+  let frentes = 0, piezas = 0, riesgo = 0, total = 0;
+  // Cuando se agota, 4 de cada 10 compradores no eligen otro producto: esa venta se pierde.
+  const surtido = (p: Producto, x: Acomodo) => 1 - 0.4 * Math.max(0, 1 - diasInventario(p, e, x) / 3);
+  for (const p of a.categoria.productos) {
     const n = a.frentes[p.id] ?? 0;
     const base = referencia.frentes[p.id] ?? 0;
     frentes += n;
-    if (diasInventario(p, e, n, fondo) < 3) riesgo++;
+    piezas += a.piezas[p.id] ?? 0;
+    if (diasInventario(p, e, a) < 3) riesgo++;
     if (!n) continue;
     const espacio = Math.pow(n / Math.max(1, base), 0.15);
-    // Cuando se agota, 4 de cada 10 compradores no eligen otro producto: esa venta se pierde.
-    const surtido = (x: number) => 1 - 0.4 * Math.max(0, 1 - diasInventario(p, e, x, fondo) / 3);
-    total += venta(p, e) * espacio * (base ? surtido(n) / surtido(base) : surtido(n));
+    const vista = base ? altura(a, p.id) / altura(referencia, p.id) : 1;
+    total += venta(p, e) * espacio * vista * (base ? surtido(p, a) / surtido(p, referencia) : surtido(p, a));
   }
-  return { frentes, piezas: frentes * fondo, riesgo, ventaSemana: total };
+  return { frentes, piezas, riesgo, ventaSemana: total };
 }
 
 /** Parte del frente (en ancho) y de las ventas que tiene un conjunto de productos. */
